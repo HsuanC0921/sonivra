@@ -21,6 +21,20 @@ pub fn run(args:&[String],cfg:&Config,data_home:&std::path::Path)->Result<Option
         audio::capture(&cfg.audio,&stop,&||false,|chunk,_|{count+=chunk.len() as u64;peak=peak.max(chunk.iter().map(|v|v.abs()).fold(0.,f32::max));if begin.elapsed()>=Duration::from_secs(seconds){stop.store(true,std::sync::atomic::Ordering::Relaxed);}},|status|statuses.push(status.to_string()))?;
         return Ok(Some(json!({"capture_samples":count,"duration_s":begin.elapsed().as_secs_f64(),"peak_amplitude":peak,"device":statuses,"wasapi_native":true})));
     }
+    if let Some(wav)=flag(args,"--simulate"){
+        // Replays a file through the live segmenter and recognizes each segment the way the live pipeline does.
+        let audio=audio::read_wav(&PathBuf::from(wav))?;let stop=AtomicBool::new(false);
+        let mut worker=Worker::start(&cfg.asr,&stop)?;let vocabulary=crate::config::Vocabulary::parse(&cfg.translation.glossary);
+        let mut segmenter=crate::pipeline::Segmenter::new(cfg.audio.clone());let t0=Instant::now();let mut segments=Vec::new();
+        for (i,chunk) in audio.chunks(320).enumerate(){if let Some(s)=segmenter.feed(chunk,t0+Duration::from_millis(i as u64*20)){segments.push(s.audio);}}
+        if let Some(s)=segmenter.flush(t0){segments.push(s.audio);}
+        let (mut before,mut texts,mut times)=(String::new(),Vec::new(),Vec::new());
+        for (i,a) in segments.iter().enumerate(){
+            let begin=Instant::now();let text=vocabulary.fix(&worker.transcribe(i as u64+1,a,&cfg.asr,&vocabulary.terms,&before,&stop)?);
+            times.push(begin.elapsed().as_secs_f64()*1000.);before=crate::worker::recent(&before,&text);texts.push(text);
+        }
+        return Ok(Some(json!({"segments":texts,"text":texts.concat(),"asr_p50_ms":metrics::percentile(&times,0.5),"asr_p95_ms":metrics::percentile(&times,0.95),"audio_s":audio.len() as f64/16000.})));
+    }
     let wav=flag(args,"--transcribe").or_else(||flag(args,"--benchmark"));let text=flag(args,"--translate");
     if wav.is_none()&&text.is_none(){return Ok(None);}
     let rounds:usize=flag(args,"--rounds").unwrap_or("1").parse()?;if !(1..=100).contains(&rounds){bail!("rounds must be 1..100");}
@@ -33,7 +47,7 @@ pub fn run(args:&[String],cfg:&Config,data_home:&std::path::Path)->Result<Option
     let audio=if let Some(wav)=wav{Some(audio::read_wav(&PathBuf::from(wav))?)}else{None};
     let mut results=Vec::new();let mut history=VecDeque::new();let mut peak=metrics::sample(worker.as_ref().map_or(0,Worker::pid),translator.as_ref().map_or(0,Translator::pid),gpu.as_ref());
     for i in 0..rounds{
-        let begin=Instant::now();let source=if let Some(worker)=&mut worker{worker.transcribe(i as u64+1,audio.as_ref().unwrap(),&cfg.asr,&stop)?}else{text.context("No source text")?.into()};
+        let begin=Instant::now();let source=if let Some(worker)=&mut worker{worker.transcribe(i as u64+1,audio.as_ref().unwrap(),&cfg.asr,&[],"",&stop)?}else{text.context("No source text")?.into()};
         let asr_ms=begin.elapsed().as_secs_f64()*1000.;let duration=audio.as_ref().map_or(0.,|v|v.len() as f64/16000.);
         let mut translation=String::new();let mut first=0.;let translated=Instant::now();
         if let Some(translator)=&translator{

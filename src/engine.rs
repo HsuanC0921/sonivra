@@ -85,6 +85,8 @@ impl Session{
                 let mut last_interim=String::new();
                 let mut prev:Option<(String,Hist,String)>=None;
                 let mut todo:Option<(String,Hist,String,String,u64)>=None;
+                // A sentence shown early comes again with the same id when speech continued after the pause.
+                let mut last_id=0u64;
                 while !stop.load(Ordering::Relaxed){
                     let (id,source,onset,ended)=match translation_rx.recv_timeout(Duration::from_millis(100)){Ok(job)=>{todo=None;job},Err(_)=>{
                         // Idle: translate the previous sentence again, now that the one after it is known.
@@ -117,12 +119,14 @@ impl Session{
                     s.lock().unwrap().translating=true;
                     let result=rt.block_on(async{
                         tokio::select!{_=tokio::time::sleep(Duration::from_millis(settings.debounce_ms as u64))=>{},_=cancel.wait()=>return Err(anyhow::anyhow!("Cancelled"))}
-                        translator.translate(&source,&history,&cancel,|target,first|{let mut state=s.lock().unwrap();if state.translation(id,target.into()){state.first_token_ms=first;state.full_ms=onset.elapsed().as_secs_f64()*1000.;state.after_speech_ms=ended.elapsed().as_secs_f64()*1000.;}}).await
+                        translator.translate(&source,&history,&cancel,|target,first|{let mut state=s.lock().unwrap();if state.source==source&&state.translation(id,target.into()){state.first_token_ms=first;state.full_ms=onset.elapsed().as_secs_f64()*1000.;state.after_speech_ms=ended.elapsed().as_secs_f64()*1000.;}}).await
                     });
                     s.lock().unwrap().translating=false;
                     match result{
-                        Ok((target,_))=>{if !cancel.cancelled(){{let mut state=s.lock().unwrap();state.latencies.push_back(ended.elapsed().as_secs_f64()*1000.);while state.latencies.len()>500{state.latencies.pop_front();}}let before=history.clone();history.push_back((source.chars().take(4096).collect(),target.chars().take(4096).collect()));while history.len()>settings.history_turns{history.pop_front();}
-                            if settings.refine{if let Some((psrc,phist,ptarget))=prev.take(){todo=Some((psrc,phist,ptarget,source.clone(),id));}prev=Some((source.clone(),before,target.trim().to_string()));}}},
+                        Ok((target,_))=>{if !cancel.cancelled(){{let mut state=s.lock().unwrap();state.latencies.push_back(ended.elapsed().as_secs_f64()*1000.);while state.latencies.len()>500{state.latencies.pop_front();}}
+                            let again=id==last_id;last_id=id;if again{history.pop_back();}
+                            let before=history.clone();history.push_back((source.chars().take(4096).collect(),target.chars().take(4096).collect()));while history.len()>settings.history_turns{history.pop_front();}
+                            if settings.refine{if !again{if let Some((psrc,phist,ptarget))=prev.take(){todo=Some((psrc,phist,ptarget,source.clone(),id));}}prev=Some((source.clone(),before,target.trim().to_string()));}}},
                         Err(error)=>{if !cancel.cancelled(){s.lock().unwrap().fail("translation",format!("{error:#}"));if settings.local&&!translator.alive(){drop(translator);match rt.block_on(Translator::start(settings.clone(),&stop)){Ok(new)=>{translator=new;s.lock().unwrap().translation_pid=translator.pid();},Err(e)=>{let mut state=s.lock().unwrap();state.fail("translation_load",format!("Translation restart failed: {e:#}"));state.phase=Phase::Failed;state.running=false;stop.store(true,Ordering::Release);break;}}}}}
                     }
                 }
@@ -133,7 +137,7 @@ impl Session{
         threads.push(thread::spawn(move||{
             let seq=AtomicU64::new(0);let mut sent=0usize;
             let submit=|mut segment:Segment|{
-                segment.id=seq.fetch_add(1,Ordering::Relaxed)+1;
+                if segment.id==0{segment.id=seq.fetch_add(1,Ordering::Relaxed)+1;}
                 match segment_tx.try_send(segment){Ok(())=>{},Err(crossbeam_channel::TrySendError::Full(segment))=>{let _=discard_rx.try_recv();let _=segment_tx.try_send(segment);capture_state.lock().unwrap().dropped+=1;},Err(_)=>{}}
                 capture_state.lock().unwrap().backlog=segment_tx.len();
             };
@@ -149,6 +153,8 @@ impl Session{
                 let capture_cfg=live_audio.lock().unwrap().clone();
                 let mut segmenter=Segmenter::new(capture_cfg.clone());
                 let mut recorder:Option<(hound::WavWriter<std::io::BufWriter<std::fs::File>>,Instant)>=None;
+                // Id of the segment already sent early, which its final version keeps.
+                let mut pending:Option<u64>=None;
                 let changed=||{let a=live_audio.lock().unwrap();a.device!=capture_cfg.device||a.microphone!=capture_cfg.microphone||a.process!=capture_cfg.process||a.mix_mic!=capture_cfg.mix_mic};
                 let result=audio::capture(&capture_cfg,&capture_stop,&changed,|chunk,now|{
                     if paused.load(Ordering::Relaxed){
@@ -171,11 +177,17 @@ impl Session{
                     segmenter.update(&live_audio.lock().unwrap());
                     let segment=segmenter.feed(chunk,now);
                     {let mut state=capture_state.lock().unwrap();state.audio_frames+=chunk.len() as u64;state.rms=(chunk.iter().map(|x|x*x).sum::<f32>()/chunk.len() as f32).sqrt();state.voice=segmenter.active();}
-                    if let Some(segment)=segment{submit(segment);sent=0;}
+                    let idle=!capture_state.lock().unwrap().asr_busy&&segment_tx.is_empty();
+                    if let Some(mut segment)=segment{segment.id=pending.take().unwrap_or(0);submit(segment);sent=0;}
+                    // Recognize at a short pause, unless recognition is already behind.
+                    else if idle&&let Some(mut early)=segmenter.peek(now){
+                        early.id=*pending.get_or_insert_with(||seq.fetch_add(1,Ordering::Relaxed)+1);submit(early);
+                    }
                     // Every 0.8 s of new speech, recognise what has been said so far.
-                    else if interim&&segmenter.active(){let a=segmenter.pending();if a.len()<sent{sent=0;}if a.len()>=12800&&a.len()>=sent+12800{sent=a.len();
+                    else if interim&&pending.is_none()&&segmenter.active(){let a=segmenter.pending();if a.len()<sent{sent=0;}if a.len()>=12800&&a.len()>=sent+12800{sent=a.len();
                         let job=Segment{id:seq.load(Ordering::Relaxed)+1,audio:a.to_vec(),onset:now,ended:now,submitted:now};
                         if let Err(crossbeam_channel::TrySendError::Full(job))=partial_tx.try_send(job){let _=discard_partial.try_recv();let _=partial_tx.try_send(job);}}}
+                    if !segmenter.active(){pending=None;}
                 },|device|{let mut state=capture_state.lock().unwrap();state.device=device.into();if state.phase==Phase::Reconnecting{state.phase=Phase::Listening;if state.error_key=="audio"{state.clear_error();}}});
                 if let Err(error)=result{if !capture_stop.load(Ordering::Relaxed){if let Some(segment)=segmenter.flush(Instant::now()){submit(segment);}let mut state=capture_state.lock().unwrap();state.fail("audio",format!("{error:#}"));state.phase=Phase::Reconnecting;state.voice=false;}}
                 for _ in 0..10{if capture_stop.load(Ordering::Relaxed){break;}thread::sleep(Duration::from_millis(100));}
@@ -183,26 +195,32 @@ impl Session{
         }));
         let asr_stop=stop.clone();let asr_state=s.clone();
         threads.push(thread::spawn(move||{
+            let vocabulary=crate::config::Vocabulary::parse(&cfg.translation.glossary);
+            // The end of what was just recognized, so names and the topic carry into the next segment.
+            let mut before=String::new();
+            // `before` without the last segment, for when that segment comes again after an early version.
+            let (mut base,mut last)=(String::new(),0u64);
             while !asr_stop.load(Ordering::Relaxed){
                 // Finished segments always go first; provisional jobs only use idle time.
                 let segment=match segment_rx.recv_timeout(Duration::from_millis(20)){Ok(segment)=>segment,Err(_)=>{
                     let Ok(job)=partial_rx.try_recv() else{continue};
                     if asr_state.lock().unwrap().latest_id>=job.id||!segment_rx.is_empty(){continue;}
-                    if let Ok(text)=worker.transcribe(job.id|1<<63,&job.audio,&cfg.asr,&asr_stop){if text.chars().any(char::is_alphanumeric){asr_state.lock().unwrap().partial(job.id,text);}}
+                    if let Ok(text)=worker.transcribe(job.id|1<<63,&job.audio,&cfg.asr,&vocabulary.terms,&before,&asr_stop){if text.chars().any(char::is_alphanumeric){asr_state.lock().unwrap().partial(job.id,vocabulary.fix(&text));}}
                     continue}};
                 let started=Instant::now();asr_state.lock().unwrap().asr_busy=true;
-                let mut result=worker.transcribe(segment.id,&segment.audio,&cfg.asr,&asr_stop);
+                let context=if segment.id==last{base.clone()}else{before.clone()};
+                let mut result=worker.transcribe(segment.id,&segment.audio,&cfg.asr,&vocabulary.terms,&context,&asr_stop).map(|t|vocabulary.fix(&t));
                 if result.is_err()&&!asr_stop.load(Ordering::Relaxed)&&!worker.alive(){
                     drop(worker);
                     match Worker::start(&cfg.asr,&asr_stop){
-                        Ok(new)=>{worker=new;asr_state.lock().unwrap().asr_pid=worker.pid();result=worker.transcribe(segment.id,&segment.audio,&cfg.asr,&asr_stop);},
+                        Ok(new)=>{worker=new;asr_state.lock().unwrap().asr_pid=worker.pid();result=worker.transcribe(segment.id,&segment.audio,&cfg.asr,&vocabulary.terms,&context,&asr_stop).map(|t|vocabulary.fix(&t));},
                         Err(error)=>{let mut state=asr_state.lock().unwrap();state.fail("asr_load",format!("ASR restart failed: {error:#}"));state.phase=Phase::Failed;state.asr_busy=false;state.running=false;asr_stop.store(true,Ordering::Release);break;}
                     }
                 }
                 asr_state.lock().unwrap().asr_busy=false;
                 match result{
                     Ok(text) if text.chars().any(char::is_alphanumeric)=>{
-                        latest.store(segment.id,Ordering::Release);
+                        latest.store(segment.id,Ordering::Release);if segment.id!=last{base=before.clone();last=segment.id;}before=crate::worker::recent(&base,&text);
                         let mut state=asr_state.lock().unwrap();state.source(segment.id,text.clone());state.asr_ms=started.elapsed().as_secs_f64()*1000.;state.full_ms=segment.onset.elapsed().as_secs_f64()*1000.;state.after_speech_ms=segment.ended.elapsed().as_secs_f64()*1000.;state.endpoint_ms=segment.submitted.saturating_duration_since(segment.ended).as_secs_f64()*1000.;state.queue_ms=started.saturating_duration_since(segment.submitted).as_secs_f64()*1000.;state.backlog=segment_rx.len();if state.error_key=="asr"{state.clear_error();}drop(state);
                         if cfg.translation.enabled{let job=(segment.id,text,segment.onset,segment.ended);if let Err(crossbeam_channel::TrySendError::Full(job))=translation_tx.try_send(job){let _=discard_translation.try_recv();let _=translation_tx.try_send(job);}}
                     },

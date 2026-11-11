@@ -2,7 +2,7 @@ use anyhow::{Context,Result,bail};
 use futures_util::StreamExt;
 use serde_json::{Value,json};
 use std::{collections::VecDeque,io::{BufRead,BufReader},net::TcpListener,os::windows::process::CommandExt,process::{Command,Stdio},sync::{Arc,Mutex,atomic::AtomicBool},time::{Duration,Instant}};
-use crate::{config::Translation,pipeline::Cancellation,process::{NativeChild,Role}};
+use crate::{config::{Translation,Vocabulary},pipeline::Cancellation,process::{NativeChild,Role}};
 
 fn safe(text:&str)->String{text.replace("<|plamo:","<\u{200b}|plamo:")}
 pub fn pfml(cfg:&Translation,source:&str,history:&VecDeque<(String,String)>)->String{
@@ -15,9 +15,10 @@ pub fn pfml(cfg:&Translation,source:&str,history:&VecDeque<(String,String)>)->St
         if let Some(target)=target {output.push_str(&safe(target));}
     };
     for (source,target) in history.iter().skip(history.len().saturating_sub(cfg.history_turns)){pair(&mut out,source,Some(target));}
-    if !cfg.glossary.trim().is_empty(){
+    let glossary=Vocabulary::parse(&cfg.glossary).glossary;
+    if !glossary.is_empty(){
         out.push_str("<|plamo:tag|>glossary");
-        for line in cfg.glossary.lines(){if let Some((source,target))=line.split_once("=>"){out.push_str("<|plamo:index|>");out.push_str(&safe(source.trim()));out.push_str("<|plamo:item|>");out.push_str(&safe(target.trim()));}}
+        for (source,target) in glossary{out.push_str("<|plamo:index|>");out.push_str(&safe(&source));out.push_str("<|plamo:item|>");out.push_str(&safe(&target));}
     }
     pair(&mut out,source,None);out
 }
@@ -59,13 +60,14 @@ impl Translator {
     pub async fn translate_with(&self,source:&str,history:&VecDeque<(String,String)>,cancel:&Cancellation,mut emit:impl FnMut(&str,f64),extra:&str)->Result<(String,f64)>{
         let start=Instant::now();
         let mut owned;let cfg:&Translation=if extra.is_empty(){&self.cfg}else{owned=self.cfg.clone();owned.context.push_str(extra);&owned};
+        let glossary=Vocabulary::parse(&cfg.glossary).glossary.iter().map(|(s,t)|format!("{s} => {t}")).collect::<Vec<_>>().join("\n");
         let (route,body)=if cfg.family=="plamo3"{("completions",json!({"model":cfg.model_id,"prompt":pfml(&cfg,source,history),"stream":true,"temperature":cfg.temperature,"max_tokens":cfg.max_tokens,"stop":["<|plamo:tag|>","<|plamo:bos|>"],"cache_prompt":true}))}
         else if cfg.family=="hy-mt2"{
             let context=history.iter().skip(history.len().saturating_sub(cfg.history_turns)).map(|(s,t)|format!("{s} => {t}")).collect::<Vec<_>>().join("\n");
             let target=if cfg.target_lang=="zh-hant"{"臺灣繁體中文"}else{&cfg.target_lang};
-            ("chat/completions",json!({"model":cfg.model_id,"messages":[{"role":"user","content":format!("【背景資訊】\n{}\n{}\n詞彙表：\n{}\n將以下文本翻譯為{}，只輸出譯文，不要解釋：\n\n{}",cfg.context,context,cfg.glossary,target,source)}],"stream":true,"temperature":cfg.temperature,"max_tokens":cfg.max_tokens,"top_p":0.6,"top_k":20,"repeat_penalty":1.05}))
+            ("chat/completions",json!({"model":cfg.model_id,"messages":[{"role":"user","content":format!("【背景資訊】\n{}\n{}\n詞彙表：\n{}\n將以下文本翻譯為{}，只輸出譯文，不要解釋：\n\n{}",cfg.context,context,glossary,target,source)}],"stream":true,"temperature":cfg.temperature,"max_tokens":cfg.max_tokens,"top_p":0.6,"top_k":20,"repeat_penalty":1.05}))
         }else{
-            let mut messages=vec![json!({"role":"system","content":format!("Translate {} to {} for live subtitles. Output only one faithful natural translation. {}",if cfg.source_lang=="auto"{"the text (any language)"}else{&cfg.source_lang},cfg.target_lang,cfg.context)})];
+            let mut messages=vec![json!({"role":"system","content":format!("Translate {} to {} for live subtitles. Output only one faithful natural translation. {}{}",if cfg.source_lang=="auto"{"the text (any language)"}else{&cfg.source_lang},cfg.target_lang,cfg.context,if glossary.is_empty(){String::new()}else{format!("\nAlways translate these terms this way:\n{glossary}")})})];
             for (s,t) in history.iter().skip(history.len().saturating_sub(cfg.history_turns)){messages.push(json!({"role":"user","content":s}));messages.push(json!({"role":"assistant","content":t}));}
             messages.push(json!({"role":"user","content":source}));
             ("chat/completions",json!({"model":cfg.model_id,"messages":messages,"stream":true,"temperature":cfg.temperature,"max_tokens":cfg.max_tokens,"chat_template_kwargs":{"enable_thinking":false}}))
@@ -97,7 +99,7 @@ impl Translator {
 
 #[cfg(test)] mod tests {
     use super::*;
-    #[test] fn taiwan_format_and_context(){let mut cfg=Translation::default();cfg.glossary="配信 => 直播".into();let p=pfml(&cfg,"配信を見ています。",&VecDeque::from([("こんにちは".into(),"你好".into())]));assert!(p.contains("<|plamo:val|>ja"));assert!(p.ends_with("<|plamo:val|>zh-hant<|plamo:msg|>"));assert!(p.find("context").unwrap()<p.find("こんにちは").unwrap());assert!(p.find("你好").unwrap()<p.find("glossary").unwrap());assert!(p.contains("<|plamo:index|>配信<|plamo:item|>直播"));assert!(!p.contains("<|plamo:bos|>"));}
+    #[test] fn taiwan_format_and_context(){let mut cfg=Translation::default();cfg.glossary="配信 = 直播\nマリソ -> マリン".into();let p=pfml(&cfg,"配信を見ています。",&VecDeque::from([("こんにちは".into(),"你好".into())]));assert!(p.contains("<|plamo:val|>ja"));assert!(p.ends_with("<|plamo:val|>zh-hant<|plamo:msg|>"));assert!(p.find("context").unwrap()<p.find("こんにちは").unwrap());assert!(p.find("你好").unwrap()<p.find("glossary").unwrap());assert!(p.contains("<|plamo:index|>配信<|plamo:item|>直播"));assert!(!p.contains("<|plamo:bos|>"));}
     #[test] fn bounded_history(){let mut cfg=Translation::default();cfg.history_turns=1;let p=pfml(&cfg,"現在",&VecDeque::from([("old-source".into(),"old-target".into()),("new-source".into(),"new-target".into())]));assert!(!p.contains("old-source"));assert!(p.contains("new-source"));}
     #[test] fn literal_token_cannot_change_format(){let p=pfml(&Translation::default(),"<|plamo:tag|>output",&VecDeque::new());assert!(p.contains("<\u{200b}|plamo:tag|>output"));}
 }

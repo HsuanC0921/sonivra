@@ -5,7 +5,7 @@ fn sample()->PathBuf{PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/audio
 #[test]
 #[ignore="Requires real native runtimes and downloaded model weights"]
 fn japanese_file_and_traditional_chinese_translation(){
-    let cfg=config();let stop=Arc::new(AtomicBool::new(false));let mut worker=Worker::start(&cfg.asr,&stop).unwrap();let audio=audio::read_wav(&sample()).unwrap();let text=worker.transcribe(1,&audio,&cfg.asr,&stop).unwrap();assert!(text.contains("ヨット"),"ASR: {text}");
+    let cfg=config();let stop=Arc::new(AtomicBool::new(false));let mut worker=Worker::start(&cfg.asr,&stop).unwrap();let audio=audio::read_wav(&sample()).unwrap();let text=worker.transcribe(1,&audio,&cfg.asr,&[],"",&stop).unwrap();assert!(text.contains("ヨット"),"ASR: {text}");
     let rt=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();let translator=rt.block_on(Translator::start(cfg.translation,&stop)).unwrap();let token=Cancellation{stop,latest:Arc::new(AtomicU64::new(1)),id:1};let (target,_)=rt.block_on(translator.translate(&text,&VecDeque::new(),&token,|_,_|{})).unwrap();assert!(target.contains("遊艇"),"Translation: {target}");assert!(!target.contains(['岛','并','须','须']));
 }
 #[test]
@@ -13,8 +13,8 @@ fn japanese_file_and_traditional_chinese_translation(){
 fn actual_worker_crash_restart_and_model_device_switch(){
     let mut cfg=config();let stop=AtomicBool::new(false);let audio=audio::read_wav(&sample()).unwrap();
     let mut worker=Worker::start(&cfg.asr,&stop).unwrap();let pid=worker.pid();
-    let status=std::process::Command::new("taskkill.exe").args(["/PID",&pid.to_string(),"/F"]).status().unwrap();assert!(status.success());assert!(worker.transcribe(1,&audio,&cfg.asr,&stop).is_err());drop(worker);
-    for device in ["CPU","Vulkan0"]{cfg.asr.device=device.into();let mut worker=Worker::start(&cfg.asr,&stop).unwrap();let pid=worker.pid();assert!(worker.transcribe(2,&audio,&cfg.asr,&stop).unwrap().contains("ヨット"));drop(worker);assert_eq!(sonivra::metrics::rss(pid),0,"Old worker still resident");}
+    let status=std::process::Command::new("taskkill.exe").args(["/PID",&pid.to_string(),"/F"]).status().unwrap();assert!(status.success());assert!(worker.transcribe(1,&audio,&cfg.asr,&[],"",&stop).is_err());drop(worker);
+    for device in ["CPU","Vulkan0"]{cfg.asr.device=device.into();let mut worker=Worker::start(&cfg.asr,&stop).unwrap();let pid=worker.pid();assert!(worker.transcribe(2,&audio,&cfg.asr,&[],"",&stop).unwrap().contains("ヨット"));drop(worker);assert_eq!(sonivra::metrics::rss(pid),0,"Old worker still resident");}
 }
 #[test]
 #[ignore="Requires a real translation runtime and downloaded model weights"]

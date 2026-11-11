@@ -624,6 +624,7 @@ export component Settings inherits Window {
     in property <string> threshold-text;
     in-out property <float> silence-ms: 450;
     in-out property <float> min-speech-ms: 100;
+    in-out property <bool> early: true;
     in-out property <float> max-segment-s: 8;
     // models
     in property <[ModelRow]> models;
@@ -989,6 +990,9 @@ export component Settings inherits Window {
                             Field { label: I18n.tr("audio.silence"); hint: I18n.tr("audio.silence_hint");
                                 ValueSlider { label: I18n.tr("audio.silence"); minimum: 100; maximum: 2000; step: 50; value <=> root.silence-ms; display: round(root.silence-ms) + " ms"; changed => { root.commit(); } }
                             }
+                            Field { label: I18n.tr("audio.early"); hint: I18n.tr("audio.early_hint");
+                                Toggle { checked <=> root.early; toggled => { root.commit(); } }
+                            }
                             Field { label: I18n.tr("audio.min_speech"); hint: I18n.tr("audio.min_speech_hint");
                                 ValueSlider { label: I18n.tr("audio.min_speech"); minimum: 50; maximum: 1000; step: 10; value <=> root.min-speech-ms; display: round(root.min-speech-ms) + " ms"; changed => { root.commit(); } }
                             }
@@ -1068,6 +1072,10 @@ export component Settings inherits Window {
                             }
                             Muted { text: I18n.tr("lang.no_partial"); }
                         }
+                        Card { title: I18n.tr("lang.glossary"); note: I18n.tr("note.reload");
+                            Muted { text: I18n.tr("lang.glossary_hint"); }
+                            TextEdit { text <=> root.glossary; height: 160px; edited => { root.commit(); } }
+                        }
                         Card { title: I18n.tr("lang.translation"); note: I18n.tr("note.reload");
                             Toggle { text: I18n.tr("setup.translate_switch"); checked <=> root.translate-enabled; toggled => { root.commit(); } }
                             Field { label: I18n.tr("lang.from");
@@ -1082,9 +1090,6 @@ export component Settings inherits Window {
                             Label { text: I18n.tr("lang.context"); }
                             Muted { text: I18n.tr("lang.context_hint"); }
                             TextEdit { text <=> root.translation-context; height: 80px; edited => { root.commit(); } }
-                            Label { text: I18n.tr("lang.glossary"); }
-                            Muted { text: I18n.tr("lang.glossary_hint"); }
-                            TextEdit { text <=> root.glossary; height: 80px; edited => { root.commit(); } }
                         }
                         Card { title: I18n.tr("lang.test");
                             Muted { text: I18n.tr("lang.test_hint"); }

@@ -40,7 +40,7 @@ struct State{
     cfg:Config,path:PathBuf,home:PathBuf,devices:Vec<AudioDevice>,apps:Vec<String>,asr_devices:Vec<String>,fonts:Vec<String>,
     asr_langs:Vec<Language>,tr_langs:Vec<Language>,catalog:Vec<Artifact>,
     preview:bool,lock_hint:Option<Instant>,bar_hint:Option<Instant>,toast:Option<(Instant,String)>,live_text:String,reload_pending:bool,hardware:Option<hardware::Hardware>,recommendation:Option<hardware::Recommendation>,
-    download_cancel:Arc<AtomicBool>,last_job:Option<Job>,auto_use:Option<String>,geometry_dirty:Option<Instant>,hittest:Option<bool>,placed:bool,transcript:VecDeque<Line>,current:Line,shown_history:Vec<(String,String)>,
+    download_cancel:Arc<AtomicBool>,last_job:Option<Job>,auto_use:Option<String>,geometry_dirty:Option<Instant>,hittest:Option<bool>,placed:bool,transcript:VecDeque<Line>,current:Line,current_id:u64,shown_history:Vec<(String,String)>,
     begin:Instant,log_file:Option<PathBuf>,log_version:u64,log_shown:Option<(u64,String)>,scroll:usize,scroll_at:Instant,last_sound:Instant,voice_since:Option<Instant>,
     last_metrics:Instant,last_slow:Instant,last_screen_check:Instant,tooltip:String,
 }
@@ -99,7 +99,7 @@ fn load(c:&Ctx){
     s.set_keep_index(KEEP_CHOICES.iter().position(|n|*n==cfg.transcript.keep_lines).unwrap_or(1) as i32);s.set_save_files(cfg.transcript.save_files);s.set_mix_mic(cfg.audio.mix_mic);s.set_record_audio(cfg.audio.record);s.set_live_file(cfg.transcript.live_file);s.set_autostart(cfg.autostart);
     set_apps(c);
     let a=&cfg.audio;s.set_audio_index(if a.device.is_empty(){i32::from(a.microphone)}else{st.devices.iter().position(|d|d.id==a.device).map_or(0,|i|i as i32+2)});
-    s.set_sensitivity(sensitivity(a.threshold).round());s.set_silence_ms(a.silence_ms as f32);s.set_min_speech_ms(a.min_speech_ms as f32);s.set_max_segment_s(a.max_segment_ms as f32/1000.);
+    s.set_sensitivity(sensitivity(a.threshold).round());s.set_silence_ms(a.silence_ms as f32);s.set_early(a.early);s.set_min_speech_ms(a.min_speech_ms as f32);s.set_max_segment_s(a.max_segment_ms as f32/1000.);
     s.set_asr_lang_names(strings(st.asr_langs.iter().map(languages::display)));s.set_asr_lang_index(st.asr_langs.iter().position(|l|l.code==cfg.asr.language).unwrap_or(1) as i32);
     s.set_asr_device_names(strings(st.asr_devices.clone()));s.set_asr_device_index(st.asr_devices.iter().position(|d|d.split_whitespace().next()==Some(cfg.asr.device.as_str())).unwrap_or(0) as i32);
     s.set_asr_prompt(cfg.asr.prompt.as_str().into());s.set_asr_threads(cfg.asr.threads as i32);
@@ -117,7 +117,7 @@ fn collect(c:&Ctx)->Result<Config>{
     {let i=s.get_app_index();let names=s.get_app_names();cfg.audio.process=if i<=0{String::new()}else{{use slint::Model;names.row_data(i as usize).map(|n|n.to_string()).unwrap_or_default()}};}
     let i=s.get_audio_index();if i<2{cfg.audio.device.clear();cfg.audio.microphone=i==1;}else if let Some(d)=st.devices.get(i as usize-2){cfg.audio.device=d.id.clone();cfg.audio.microphone=d.microphone;}
     if (s.get_sensitivity()-sensitivity(cfg.audio.threshold).round()).abs()>0.01{cfg.audio.threshold=threshold(s.get_sensitivity());}
-    cfg.audio.silence_ms=s.get_silence_ms().round() as u32;cfg.audio.min_speech_ms=s.get_min_speech_ms().round() as u32;cfg.audio.max_segment_ms=(s.get_max_segment_s().round()*1000.) as u32;
+    cfg.audio.silence_ms=s.get_silence_ms().round() as u32;cfg.audio.early=s.get_early();cfg.audio.min_speech_ms=s.get_min_speech_ms().round() as u32;cfg.audio.max_segment_ms=(s.get_max_segment_s().round()*1000.) as u32;
     if let Some(l)=st.asr_langs.get(s.get_asr_lang_index() as usize){cfg.asr.language=l.code.clone();}
     if let Some(d)=st.asr_devices.get(s.get_asr_device_index() as usize).and_then(|d|d.split_whitespace().next()){cfg.asr.device=d.into();}
     cfg.asr.prompt=s.get_asr_prompt().to_string();cfg.asr.threads=s.get_asr_threads() as u32;cfg.asr.runtime=s.get_asr_runtime().as_str().into();
@@ -354,7 +354,9 @@ fn tick(c:&Ctx){
     let fresh=cfg.subtitles.hold_ms==0||snap.changed.is_some_and(|at|at.elapsed()<Duration::from_millis(cfg.subtitles.hold_ms as u64));
     drop(st);
     let done={let mut st=c.st.borrow_mut();
-        if snap.source!=st.current.source{let now=st.begin.elapsed();let mut done=std::mem::replace(&mut st.current,Line{clock:clock(),start:now,end:now,source:snap.source.clone(),target:snap.target.clone()});st.log_version+=1;
+        // A sentence shown early and then continued keeps its id, so its line is updated rather than repeated.
+        if snap.latest_id==st.current_id&&snap.source!=st.current.source&&!snap.source.is_empty(){st.current.source=snap.source.clone();st.current.target=snap.target.clone();st.log_version+=1;None}
+        else if snap.source!=st.current.source||snap.latest_id!=st.current_id{st.current_id=snap.latest_id;let now=st.begin.elapsed();let mut done=std::mem::replace(&mut st.current,Line{clock:clock(),start:now,end:now,source:snap.source.clone(),target:snap.target.clone()});st.log_version+=1;
             done.end=now.min(done.start+Duration::from_secs(10));Some(done).filter(|d|!d.source.is_empty())}
         else{if snap.target!=st.current.target{st.current.target=snap.target.clone();st.log_version+=1;}None}};
     if let Some(done)=done{keep(c,done);}
@@ -478,7 +480,7 @@ pub fn run(config:Config,home:PathBuf,config_path:PathBuf,args:&[String])->Resul
     for f in [&config.subtitles.source_font,&config.subtitles.font]{if !fonts.contains(f){fonts.push(f.clone());}}
     let devices=audio::devices();
     let st=State{cfg:config,path:config_path,home:home.clone(),apps:Vec::new(),devices:devices.as_ref().map_or_else(|_|Vec::new(),Clone::clone),asr_devices:Vec::new(),fonts,asr_langs:languages::asr(),tr_langs:languages::translation(),catalog:models::catalog(),
-        preview:false,lock_hint:None,bar_hint:None,toast:None,live_text:String::new(),reload_pending:false,hardware:hardware::detect().ok(),recommendation:None,download_cancel:Arc::new(AtomicBool::new(false)),last_job:None,auto_use:None,geometry_dirty:None,hittest:None,placed:false,transcript:VecDeque::new(),current:Line::default(),shown_history:Vec::new(),
+        preview:false,lock_hint:None,bar_hint:None,toast:None,live_text:String::new(),reload_pending:false,hardware:hardware::detect().ok(),recommendation:None,download_cancel:Arc::new(AtomicBool::new(false)),last_job:None,auto_use:None,geometry_dirty:None,hittest:None,placed:false,transcript:VecDeque::new(),current:Line::default(),current_id:0,shown_history:Vec::new(),
         begin:Instant::now(),log_file:None,log_version:0,log_shown:None,scroll:0,scroll_at:Instant::now(),last_sound:Instant::now(),voice_since:None,
         last_metrics:Instant::now()-Duration::from_secs(5),last_slow:Instant::now()-Duration::from_secs(5),last_screen_check:Instant::now(),tooltip:String::new()};
     let c=Rc::new(Ctx{overlay,settings,engine:Engine::new(),st:RefCell::new(st),gpu:metrics::Gpu::new(),tray:RefCell::new(None)});

@@ -43,6 +43,8 @@ pub struct Audio {
     #[serde(skip)]
     pub record_dir: PathBuf,
     pub microphone: bool,
+    /// Recognize and show a sentence after a short pause, and update the same line if speech continues.
+    pub early: bool,
     pub threshold: f32,
     pub silence_ms: u32,
     pub min_speech_ms: u32,
@@ -140,6 +142,26 @@ pub struct Subtitles {
     /// Info messages (paused, no sound) on the locked window. Errors always show.
     pub show_status: bool,
 }
+/// The user's word list (stored in `translation.glossary`), one entry per line:
+/// `原文 = 譯文` fixes the translation and helps recognition, `誤 -> 正` replaces a misrecognition,
+/// and a bare term only helps recognition. `#` starts a comment. `=>` from older lists still works.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Vocabulary { pub terms: Vec<String>, pub glossary: Vec<(String,String)>, pub fixes: Vec<(String,String)> }
+impl Vocabulary {
+    pub fn parse(text:&str)->Self{
+        let mut v=Self::default();
+        for line in text.lines(){
+            let line=line.split('#').next().unwrap_or("").trim();if line.is_empty(){continue;}
+            let pair=|sep:&[&str]|sep.iter().find_map(|s|line.split_once(s)).map(|(a,b)|(a.trim().to_string(),b.trim().to_string())).filter(|(a,b)|!a.is_empty()&&!b.is_empty());
+            if let Some((wrong,right))=pair(&["->","→"]){v.terms.push(right.clone());v.fixes.push((wrong,right));}
+            else if let Some((source,target))=pair(&["=>","=","＝"]){v.terms.push(source.clone());v.glossary.push((source,target));}
+            else{v.terms.push(line.to_string());}
+        }
+        v.terms.dedup();v
+    }
+    /// Applies the replacements to recognized text.
+    pub fn fix(&self,text:&str)->String{let mut out=text.to_string();for (wrong,right) in &self.fixes{out=out.replace(wrong.as_str(),right);}out}
+}
 /// History setting that sends this many lines and lets the window height decide how many show.
 pub const FILL_HISTORY:u32=300;
 /// Parses `#RRGGBB`.
@@ -147,9 +169,9 @@ pub fn parse_color(text:&str)->Option<[u8;3]>{
     let hex=text.strip_prefix('#')?;if hex.len()!=6{return None;}
     let v=u32::from_str_radix(hex,16).ok()?;Some([(v>>16) as u8,(v>>8) as u8,v as u8])
 }
-impl Default for Audio { fn default() -> Self { Self { device: String::new(), process: String::new(), mix_mic:false, record:false, record_dir:PathBuf::new(), microphone:false, threshold:0.003, silence_ms:450, min_speech_ms:100, max_segment_ms:8000 } } }
+impl Default for Audio { fn default() -> Self { Self { device: String::new(), process: String::new(), mix_mic:false, record:false, record_dir:PathBuf::new(), microphone:false, early:true, threshold:0.003, silence_ms:450, min_speech_ms:100, max_segment_ms:8000 } } }
 impl Default for Asr { fn default() -> Self { Self { runtime:"runtime/speech/speech.exe".into(), model:"models/Qwen3-ASR-1.7B-Q4_K.gguf".into(), device:"Vulkan0".into(), language:"ja".into(), prompt:String::new(), threads:8, timeout_s:120 } } }
-impl Default for Translation { fn default() -> Self { Self { enabled:true, local:true, family:"plamo3".into(), runtime:"runtime/llama/llama-server.exe".into(), model:"models/plamo-3-translate-2b-Q4_K_M.gguf".into(), endpoint:String::new(), model_id:"sonivra-translate".into(), source_lang:"ja".into(), target_lang:"zh-hant".into(), gpu_layers:99, mmap:true, context_size:4096, history_turns:4, max_tokens:256, temperature:0.0, debounce_ms:80,refine:false,interim:false, context:"即時對話字幕。使用臺灣自然口語，保留原意、語氣、猶豫、重複與未完句，避免文言與過度壓縮。".into(), glossary:String::new() } } }
+impl Default for Translation { fn default() -> Self { Self { enabled:true, local:true, family:"plamo3".into(), runtime:"runtime/llama/llama-server.exe".into(), model:"models/plamo-3-translate-2b-Q4_K_M.gguf".into(), endpoint:String::new(), model_id:"sonivra-translate".into(), source_lang:"ja".into(), target_lang:"zh-hant".into(), gpu_layers:99, mmap:true, context_size:4096, history_turns:4, max_tokens:256, temperature:0.0, debounce_ms:0,refine:false,interim:false, context:"即時對話字幕。使用臺灣自然口語，保留原意、語氣、猶豫、重複與未完句，避免文言與過度壓縮。".into(), glossary:String::new() } } }
 impl Default for Subtitles { fn default() -> Self { Self { enabled:true, locked:false, click_through:true, source_font:"Yu Gothic UI".into(), font:"Microsoft JhengHei UI".into(), font_size:30, opacity:45, hold_ms:8000, width:960, height:190, x:i32::MIN, y:i32::MIN, spacing:6, effect:1, show_source:true, show_translation:true, history:FILL_HISTORY, history_mode:0, interim:true, translation_first:false, source_color:"#E9EEF4".into(), target_color:"#FFF3CF".into(), background_color:"#05080C".into(), source_scale:78, align:1, outline:2, source_bold:false, target_bold:true, fit_text:false, radius:8,bar:0,anchor_top:false,text_opacity:100,outline_color:"#000000".into(),show_status:true } } }
 impl Default for Config { fn default() -> Self { Self {english:false,ui_language:String::new(),gpu_reserve_mb:0,verified_models:Vec::new(),audio:Audio::default(),asr:Asr::default(),translation:Translation::default(),subtitles:Subtitles::default(),autostart:false,transcript:Transcript::default()} } }
 impl Config {
@@ -185,6 +207,12 @@ pub fn default_path()->PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::f
 #[cfg(test)] mod tests {
     use super::*;
     #[test] fn defaults_round_trip() {let c=Config::default(); let parsed:Config=toml::from_str(&toml::to_string(&c).unwrap()).unwrap(); parsed.validate().unwrap(); assert_eq!(parsed.translation.target_lang,"zh-hant");}
+    #[test] fn vocabulary_lines() {let v=Vocabulary::parse("ホロライブ = hololive
+宝鐘マリン
+マリソ -> マリン # 常見誤認
+# 註解
+配信 => 直播");
+        assert_eq!(v.glossary,vec![("ホロライブ".into(),"hololive".into()),("配信".into(),"直播".into())]);assert_eq!(v.terms,["ホロライブ","宝鐘マリン","マリン","配信"]);assert_eq!(v.fix("マリソ船長"),"マリン船長");}
     #[test] fn reject_invalid_range() {let mut c=Config::default();c.audio.max_segment_ms=0;assert!(c.validate().is_err());}
     #[test] fn preserve_partial_config() {let c:Config=toml::from_str("english = true\n[translation]\ntarget_lang = 'en'").unwrap();assert!(c.english);assert_eq!(c.translation.target_lang,"en");assert_eq!(c.audio.silence_ms,450);}
 }

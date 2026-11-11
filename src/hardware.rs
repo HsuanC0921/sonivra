@@ -15,7 +15,7 @@ pub fn recommend(h:&Hardware,reserve_mb:u32,preference:i32)->Recommendation{
     let gpu=h.adapters.iter().filter(|a|!a.software&&a.dedicated_bytes>=2*1024*1024*1024).max_by_key(|a|a.dedicated_bytes);
     // These are conservative capacity estimates, not performance benchmarks.
     let budget=gpu.map_or(0,|a|(a.free_bytes.unwrap_or(a.dedicated_bytes).min(a.dedicated_bytes)/1048576).saturating_sub(reserve_mb as u64));
-    let (asr,translation,estimate)=if preference==2&&budget>=9500&&h.ram_available>=8*1024*1024*1024{("Qwen3-ASR-1.7B-Q4_K.gguf","plamo-3-translate-8b-Q4_K_M.gguf",8500)}
+    let (asr,translation,estimate)=if preference==2&&budget>=9500&&h.ram_available>=8*1024*1024*1024{("Qwen3-ASR-1.7B-Q8_0.gguf","plamo-3-translate-8b-Q4_K_M.gguf",9500)}
         else if preference==1{("Haas-616M-ja-v1.0-Q8_0.gguf","plamo-3-translate-0.8b-Q4_K_M.gguf",2400)}
         else if preference==3||budget<4400{("Qwen3-ASR-0.6B-Q4_K.gguf","plamo-3-translate-0.8b-Q4_K_M.gguf",2200)}
         else{("Qwen3-ASR-1.7B-Q4_K.gguf","plamo-3-translate-2b-Q4_K_M.gguf",4100)};
