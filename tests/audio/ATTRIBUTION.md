@@ -1,6 +1,6 @@
-# Japanese speech fixtures
+# Japanese speech fixture
 
-These three unmodified recordings and their transcriptions come from Google FLEURS,
+This unmodified recording and its transcription come from Google FLEURS,
 Japanese `ja_jp` test split, revision `70bb2e84b976b7e960aa89f1c648e09c59f894dd`.
 
 Source: https://huggingface.co/datasets/google/fleurs

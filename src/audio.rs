@@ -65,7 +65,23 @@ fn mic_into(queue:&Mutex<VecDeque<f32>>,stop:&AtomicBool,done:&AtomicBool)->Resu
     client.stop_stream()?;Ok(())
 }
 /// Returns Ok(()) when `changed` reports a new device selection so the caller can reopen.
+/// Test source: `SONIVRA_REPLAY=<wav>` feeds the file to the pipeline in real time (`SONIVRA_REPLAY_SPEED` scales the pace)
+/// instead of capturing sound, so the whole live path can be exercised with no audio device and no sound played.
+fn replay(path:&str,stop:&AtomicBool,mut receive:impl FnMut(&[f32],Instant))->Result<()>{
+    let mut audio=read_wav(Path::new(path))?;audio.extend(std::iter::repeat_n(0.,16000*3));
+    let speed:f64=std::env::var("SONIVRA_REPLAY_SPEED").ok().and_then(|v|v.parse().ok()).unwrap_or(1.);
+    let begin=Instant::now();
+    for (i,chunk) in audio.chunks(320).enumerate(){
+        let due=begin+Duration::from_secs_f64(i as f64*0.02/speed);
+        while Instant::now()<due{if stop.load(Ordering::Relaxed){return Ok(());}std::thread::sleep(Duration::from_millis(2));}
+        if stop.load(Ordering::Relaxed){return Ok(());}
+        receive(chunk,Instant::now());
+    }
+    while !stop.load(Ordering::Relaxed){std::thread::sleep(Duration::from_millis(50));}
+    Ok(())
+}
 pub fn capture(cfg:&Audio,stop:&AtomicBool,changed:&dyn Fn()->bool,receive:impl FnMut(&[f32],Instant),report:impl FnMut(&str))->Result<()> {
+    if let Ok(path)=std::env::var("SONIVRA_REPLAY"){return replay(&path,stop,receive);}
     let mix=cfg.mix_mic&&!cfg.microphone;
     let queue=Mutex::new(VecDeque::new());let done=AtomicBool::new(false);
     std::thread::scope(|scope|{

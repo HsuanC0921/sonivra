@@ -124,6 +124,7 @@ impl Session{
                     s.lock().unwrap().translating=false;
                     match result{
                         Ok((target,_))=>{if !cancel.cancelled(){{let mut state=s.lock().unwrap();state.latencies.push_back(ended.elapsed().as_secs_f64()*1000.);while state.latencies.len()>500{state.latencies.pop_front();}}
+                            {let mut state=s.lock().unwrap();if state.error_key=="translation"{state.clear_error();}}
                             let again=id==last_id;last_id=id;if again{history.pop_back();}
                             let before=history.clone();history.push_back((source.chars().take(4096).collect(),target.chars().take(4096).collect()));while history.len()>settings.history_turns{history.pop_front();}
                             if settings.refine{if !again{if let Some((psrc,phist,ptarget))=prev.take(){todo=Some((psrc,phist,ptarget,source.clone(),id));}}prev=Some((source.clone(),before,target.trim().to_string()));}}},
@@ -158,7 +159,7 @@ impl Session{
                 let changed=||{let a=live_audio.lock().unwrap();a.device!=capture_cfg.device||a.microphone!=capture_cfg.microphone||a.process!=capture_cfg.process||a.mix_mic!=capture_cfg.mix_mic};
                 let result=audio::capture(&capture_cfg,&capture_stop,&changed,|chunk,now|{
                     if paused.load(Ordering::Relaxed){
-                        if segmenter.active(){segmenter=Segmenter::new(live_audio.lock().unwrap().clone());}
+                        if segmenter.active(){segmenter=Segmenter::new(live_audio.lock().unwrap().clone());}pending=None;
                         let mut state=capture_state.lock().unwrap();state.rms=0.;state.voice=false;return;
                     }
                     let (want_record,dir)={let a=live_audio.lock().unwrap();(a.record,a.record_dir.clone())};
@@ -189,7 +190,7 @@ impl Session{
                         if let Err(crossbeam_channel::TrySendError::Full(job))=partial_tx.try_send(job){let _=discard_partial.try_recv();let _=partial_tx.try_send(job);}}}
                     if !segmenter.active(){pending=None;}
                 },|device|{let mut state=capture_state.lock().unwrap();state.device=device.into();if state.phase==Phase::Reconnecting{state.phase=Phase::Listening;if state.error_key=="audio"{state.clear_error();}}});
-                if let Err(error)=result{if !capture_stop.load(Ordering::Relaxed){if let Some(segment)=segmenter.flush(Instant::now()){submit(segment);}let mut state=capture_state.lock().unwrap();state.fail("audio",format!("{error:#}"));state.phase=Phase::Reconnecting;state.voice=false;}}
+                if let Err(error)=result{if !capture_stop.load(Ordering::Relaxed){if let Some(mut segment)=segmenter.flush(Instant::now()){segment.id=pending.take().unwrap_or(0);submit(segment);}let mut state=capture_state.lock().unwrap();state.fail("audio",format!("{error:#}"));state.phase=Phase::Reconnecting;state.voice=false;}}
                 for _ in 0..10{if capture_stop.load(Ordering::Relaxed){break;}thread::sleep(Duration::from_millis(100));}
             }
         }));

@@ -99,7 +99,7 @@ Two optional features are off by default:
 
 ## Known limitations
 
-- Speech segmentation uses an RMS volume threshold. Music can keep a segment open, and very quiet speech can fall below the threshold. Adjust sensitivity on the audio settings page.
+- Speech segmentation relies on an RMS volume threshold. Steady music or noise is treated as background, and the threshold rises to match. Music about as loud as the speech lowers accuracy, and very quiet sources are split into shorter pieces. Adjust sensitivity on the audio settings page.
 - Recognition and translation each use one worker, with queues limited to two segments and one segment respectively. Older segments are dropped if processing falls behind.
 - Speaker labels, re-transcribing recent audio, a second subtitle window, an installer and automatic updates are not available.
 
@@ -137,4 +137,4 @@ Sonivra is licensed under [GPL-3.0-only](LICENSE). See [THIRD_PARTY_NOTICES.md](
 
 Models and inference runtimes are downloaded from their upstream sources when you request them. They are not bundled with the app, and each has its own license. The download catalogs, `catalog.json` and `runtimes.json`, record those licenses. PLaMo models, for example, use the PLaMo Community License.
 
-The Japanese test clips in `tests/audio` come from Google FLEURS under CC BY 4.0. See [the audio attribution](tests/audio/ATTRIBUTION.md).
+The Japanese test clip in `tests/audio` comes from Google FLEURS under CC BY 4.0. See [the audio attribution](tests/audio/ATTRIBUTION.md).

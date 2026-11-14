@@ -151,16 +151,30 @@ impl Vocabulary {
     pub fn parse(text:&str)->Self{
         let mut v=Self::default();
         for line in text.lines(){
-            let line=line.split('#').next().unwrap_or("").trim();if line.is_empty(){continue;}
+            // `#` starts a comment only at the start of a line or after a space, so a term like C# survives.
+            let cut=line.char_indices().find(|&(i,c)|c=='#'&&(i==0||line[..i].ends_with(char::is_whitespace))).map_or(line.len(),|(i,_)|i);
+            let line=line[..cut].trim();if line.is_empty(){continue;}
             let pair=|sep:&[&str]|sep.iter().find_map(|s|line.split_once(s)).map(|(a,b)|(a.trim().to_string(),b.trim().to_string())).filter(|(a,b)|!a.is_empty()&&!b.is_empty());
             if let Some((wrong,right))=pair(&["->","→"]){v.terms.push(right.clone());v.fixes.push((wrong,right));}
             else if let Some((source,target))=pair(&["=>","=","＝"]){v.terms.push(source.clone());v.glossary.push((source,target));}
-            else{v.terms.push(line.to_string());}
+            // A line with a separator but an empty side is still being typed, so it is not a term.
+            else if !["->","→","=>","=","＝"].iter().any(|s|line.contains(s)){v.terms.push(line.to_string());}
         }
         v.terms.dedup();v
     }
     /// Applies the replacements to recognized text.
-    pub fn fix(&self,text:&str)->String{let mut out=text.to_string();for (wrong,right) in &self.fixes{out=out.replace(wrong.as_str(),right);}out}
+    /// One pass over the text, so a replacement is never matched again by a later rule, and text that already reads right is left alone.
+    pub fn fix(&self,text:&str)->String{
+        let mut out=String::with_capacity(text.len());let mut i=0;
+        while i<text.len(){
+            let rest=&text[i..];
+            match self.fixes.iter().find(|(wrong,right)|rest.starts_with(wrong.as_str())&&!rest.starts_with(right.as_str())){
+                Some((wrong,right))=>{out.push_str(right);i+=wrong.len();}
+                None=>{let c=rest.chars().next().unwrap();out.push(c);i+=c.len_utf8();}
+            }
+        }
+        out
+    }
 }
 /// History setting that sends this many lines and lets the window height decide how many show.
 pub const FILL_HISTORY:u32=300;
@@ -213,6 +227,16 @@ pub fn default_path()->PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::f
 # 註解
 配信 => 直播");
         assert_eq!(v.glossary,vec![("ホロライブ".into(),"hololive".into()),("配信".into(),"直播".into())]);assert_eq!(v.terms,["ホロライブ","宝鐘マリン","マリン","配信"]);assert_eq!(v.fix("マリソ船長"),"マリン船長");}
+    #[test] fn vocabulary_edge_cases() {
+        let v=Vocabulary::parse("C# = シーシャープ
+配信 =
+マリソ -> マリン
+マリン -> マリーン
+ホロ -> ホロライブ");
+        assert_eq!(v.glossary,vec![("C#".into(),"シーシャープ".into())]);assert!(!v.terms.iter().any(|t|t.contains('=')));
+        assert_eq!(v.fix("マリソ船長"),"マリン船長","a replacement is not rewritten by a later rule");
+        assert_eq!(v.fix("ホロライブ"),"ホロライブ","text that already reads right is kept");
+    }
     #[test] fn reject_invalid_range() {let mut c=Config::default();c.audio.max_segment_ms=0;assert!(c.validate().is_err());}
     #[test] fn preserve_partial_config() {let c:Config=toml::from_str("english = true\n[translation]\ntarget_lang = 'en'").unwrap();assert!(c.english);assert_eq!(c.translation.target_lang,"en");assert_eq!(c.audio.silence_ms,450);}
 }

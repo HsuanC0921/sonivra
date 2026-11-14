@@ -31,7 +31,7 @@ pub fn download(asset:&Artifact,directory:&Path,cancel:&AtomicBool,mut progress:
         match result{Ok(())=>{last_error=None;break;},Err(e)=>{if cancel.load(Ordering::Relaxed){return Err(e);}last_error=Some(e)}}
     }
     if let Some(error)=last_error{return Err(error);}
-    if hash(&part)?!=asset.sha256{bail!("Published SHA-256 mismatch: {}",part.display());}
+    if hash(&part)?!=asset.sha256{let _=fs::remove_file(&part);bail!("Published SHA-256 mismatch for {}. The partial file was removed, so the next try downloads it again.",asset.file);}
     fs::rename(&part,&final_path)?;Ok(final_path)
 }
 pub fn install_runtimes(home:&Path,variant:&str,cancel:&AtomicBool,mut progress:impl FnMut(u64,u64))->Result<()> {

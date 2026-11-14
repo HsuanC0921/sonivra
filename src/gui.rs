@@ -337,7 +337,9 @@ fn phase_key(s:&Snapshot,paused:bool)->&'static str{match s.phase{Phase::Idle=>"
 
 fn tick(c:&Ctx){
     let snap=c.engine.snapshot.lock().unwrap().clone();let l=lang(c);let paused=c.engine.paused.load(Ordering::Relaxed);
-    if let Some(done)=c.engine.snapshot.lock().unwrap().download_done.take(){finish_download(c,done);}
+    // The lock must be released before finish_download, which locks the snapshot again.
+    let finished=c.engine.snapshot.lock().unwrap().download_done.take();
+    if let Some(done)=finished{finish_download(c,done);}
     // Sentences translated again with the following sentence as context replace the earlier wording.
     {let revised:Vec<(String,String)>=c.engine.snapshot.lock().unwrap().revisions.drain(..).collect();
      if !revised.is_empty(){let mut st=c.st.borrow_mut();for (source,target) in revised{let hit=st.transcript.iter_mut().rev().find(|l|l.source==source).map(|l|{let same=l.target==target;l.target=target.clone();!same});if hit==Some(true){st.log_version+=1;}}}}
