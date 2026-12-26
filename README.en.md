@@ -42,9 +42,9 @@ The ZIP includes a file named `portable`. While that file is beside the executab
 
 - Windows 11 x64
 - An NVIDIA GPU is recommended for the default setup, which uses CUDA for translation and Vulkan for speech recognition
-- About 2.9 GB of disk space for the default model pair, plus space for the runtimes
+- About 6.0 GB of disk space for the default model pair, plus space for the runtimes
 
-The defaults are Qwen3-ASR 1.7B Q4_K and PLaMo 3 Translate 2B Q4_K_M. Download size is not a measure of RAM or VRAM use. Measurements from one test machine are listed below.
+The defaults are Haas ja v1.5 Q8_0 and PLaMo 3 Translate 8B Q4_K_M. Other spoken languages use Qwen3-ASR, and translation uses Hy-MT3. Download size is not a measure of RAM or VRAM use. Measurements from one test machine are listed below.
 
 ## Subtitles and controls
 
@@ -75,7 +75,7 @@ The default context note is written for Japanese-to-Traditional-Chinese subtitle
 
 For transcription without translation, turn translation off. The interface is available in Traditional Chinese, English and Japanese.
 
-Translations can use recent source/translation pairs, a context note and a glossary. Profiles save these settings and recognition hints alongside the subtitle appearance.
+After a pause of about 0.2 seconds, Sonivra can recognize the sentence early and update that same line if speech continues. Translations can use recent source/translation pairs, a context note and a word list. In the word list, `original = translation` fixes a translation, `wrong -> right` corrects a frequent misrecognition, and a term on its own helps recognition. Profiles save these settings and recognition hints alongside the subtitle appearance.
 
 ## Transcripts, recording and OBS
 
@@ -90,7 +90,7 @@ Automatic transcript saving is optional. You can also choose whether earlier sub
 
 ## Partial results and experimental options
 
-During speech, Sonivra transcribes the audio received so far every 0.8 seconds. These partial results appear dimmed and are replaced when the segment is finalized. They can change as more audio arrives. Only finalized results are added to the transcript, and by default only those results are translated.
+During speech, Sonivra transcribes the audio received so far every 0.8 seconds. These partial results appear dimmed and are replaced when the segment is finalized. A short pause of about 0.2 seconds can also produce an early line, which is updated if speech continues. Partial and early text can change as more audio arrives. Only finalized results are added to the transcript, and by default only those results are translated.
 
 Two optional features are off by default:
 
@@ -105,7 +105,7 @@ Two optional features are off by default:
 
 ## Recorded performance
 
-These figures are from an existing release-build test, not a guarantee for other audio, models or hardware. The test captured 75 seconds of Japanese narration from the public-domain LibriVox recording of *Akai rōsoku to ningyo* through WASAPI loopback, using the default model pair on Windows 11 with an RTX 5070 (12 GB) and 32 GB RAM.
+These figures are from the 0.1.0 release-build test, not a guarantee for other audio, models or hardware. The test captured 75 seconds of Japanese narration from the public-domain LibriVox recording of *Akai rōsoku to ningyo* through WASAPI loopback, using the default model pair of that release on Windows 11 with an RTX 5070 (12 GB) and 32 GB RAM. Version 0.2.0 switched the Japanese defaults to Haas ja v1.5 and PLaMo 3 Translate 8B, and that 75-second clip has not been remeasured.
 
 | Measurement | Result |
 |---|---|

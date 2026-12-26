@@ -4,7 +4,7 @@ use std::{collections::VecDeque,path::PathBuf,sync::{Arc,atomic::{AtomicBool,Ato
 use crate::{audio,config::Config,metrics,pipeline::Cancellation,translation::Translator,worker::Worker};
 fn flag<'a>(args:&'a[String],name:&str)->Option<&'a str>{args.iter().position(|s|s==name).and_then(|i|args.get(i+1)).map(String::as_str)}
 pub fn run(args:&[String],cfg:&Config,data_home:&std::path::Path)->Result<Option<Value>>{
-    if args.iter().any(|s|s=="--hardware"){let hardware=crate::hardware::detect()?;return Ok(Some(json!({"recommendation":crate::hardware::recommend(&hardware,cfg.gpu_reserve_mb,0),"hardware":hardware})));}
+    if args.iter().any(|s|s=="--hardware"){let hardware=crate::hardware::detect()?;return Ok(Some(json!({"recommendation":crate::hardware::recommend(&hardware,cfg.gpu_reserve_mb,0,&cfg.asr.language),"hardware":hardware})));}
     if let Some(name)=flag(args,"--download-model"){
         let model=crate::models::catalog().into_iter().find(|m|m.file==name).context("Choose a filename from catalog.json")?;
         eprintln!("Downloading {} ({:.2} GB), license {}",model.file,model.size as f64/1e9,model.license);

@@ -46,5 +46,5 @@ pub fn install_runtimes(home:&Path,variant:&str,cancel:&AtomicBool,mut progress:
 pub fn validate_gguf(path:&Path)->Result<()>{let mut file=File::open(path)?;let mut header=[0u8;8];file.read_exact(&mut header)?;if &header[..4]!=b"GGUF"||u32::from_le_bytes(header[4..8].try_into().unwrap())!=3{bail!("Expected GGUF v3; actual architecture compatibility is checked when loading the runtime");}Ok(())}
 #[cfg(test)]mod tests{
     use super::*;
-    #[test]fn catalog_is_pinned_and_complete(){let c=catalog();assert_eq!(c.len(),14);let names:std::collections::HashSet<_>=c.iter().map(|m|&m.file).collect();assert_eq!(names.len(),c.len());for m in c{assert_eq!(m.sha256.len(),64);assert_eq!(m.revision.len(),40);assert!(m.size>0);assert!(m.url.starts_with("https://huggingface.co/"));}}
+    #[test]fn catalog_is_pinned_and_complete(){let c=catalog();assert_eq!(c.len(),9);let names:std::collections::HashSet<_>=c.iter().map(|m|&m.file).collect();assert_eq!(names.len(),c.len());for m in c{assert_eq!(m.sha256.len(),64);assert_eq!(m.revision.len(),40);assert!(m.size>0);assert!(m.url.starts_with("https://huggingface.co/"));}}
 }

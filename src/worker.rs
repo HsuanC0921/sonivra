@@ -2,7 +2,7 @@ use anyhow::{Context,Result,bail};
 use base64::{Engine,engine::general_purpose::STANDARD};
 use crossbeam_channel::{Receiver,bounded};
 use serde_json::{Value,json};
-use std::{collections::VecDeque,io::{BufRead,BufReader,Write},os::windows::process::CommandExt,process::{ChildStdin,Command,Stdio},sync::{Arc,Mutex,atomic::{AtomicBool,Ordering}},thread,time::{Instant,Duration}};
+use std::{collections::VecDeque,io::{BufRead,BufReader,Write},process::{ChildStdin,Command},sync::{Arc,Mutex,atomic::{AtomicBool,Ordering}},thread,time::{Instant,Duration}};
 use crate::{config::Asr,process::{NativeChild,Role}};
 
 /// The recognized text kept as context for the next segment: the end of `before` plus `text`.
@@ -27,7 +27,7 @@ impl Worker {
         Self::spawn(cmd,stop,Duration::from_secs(cfg.timeout_s))
     }
     fn spawn(mut cmd:Command,stop:&AtomicBool,timeout:Duration)->Result<Self>{
-        let child=cmd.creation_flags(0x08000000).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().context("Cannot start speech.cpp. Install runtime and check Vulkan/VC++ dependencies")?;
+        let child=crate::process::spawn_worker(&mut cmd,true).context("Cannot start speech.cpp. Install runtime and check Vulkan/VC++ dependencies")?;
         let mut child=NativeChild::own(child,Role::Asr)?;
         let input=child.stdin.take().unwrap();let stdout=child.stdout.take().unwrap();let err=child.stderr.take().unwrap();
         let (tx,rx)=bounded(8);let stderr=Arc::new(Mutex::new(VecDeque::with_capacity(32)));let tail=stderr.clone();
@@ -93,6 +93,6 @@ impl Worker {
         assert!(!copies_context(before,&prompt,"冷たい暗い波の間を泳いで陸の方に向かって近づいてきました。",16000*5));
     }
     #[test] fn reject_malformed_protocol_and_reap_process(){let mut cmd=Command::new("pwsh");cmd.args(["-NoProfile","-Command","Write-Output 'broken-json'"]);let stop=AtomicBool::new(false);assert!(Worker::spawn(cmd,&stop,Duration::from_secs(10)).is_err());}
-    #[test] fn worker_crash_can_be_restarted(){let stop=AtomicBool::new(false);for _ in 0..2{let mut cmd=Command::new("pwsh");cmd.args(["-NoProfile","-Command","Write-Output '{\"type\":\"ready\",\"protocol\":4,\"model\":{\"architecture\":\"qwen3-asr\",\"task\":\"recognition\"}}'; exit 0"]);let mut w=Worker::spawn(cmd,&stop,Duration::from_secs(10)).unwrap();assert!(w.receive(&stop,Instant::now()+Duration::from_secs(5)).is_err());}}
+    #[test] fn worker_crash_can_be_restarted(){let stop=AtomicBool::new(false);for _ in 0..2{let mut cmd=Command::new("pwsh");cmd.args(["-NoProfile","-Command","Write-Output '{\"type\":\"ready\",\"protocol\":4,\"model\":{\"architecture\":\"qwen3-asr\",\"task\":\"recognition\"}}'; Start-Sleep -Milliseconds 250; exit 0"]);let mut w=Worker::spawn(cmd,&stop,Duration::from_secs(10)).unwrap();assert!(w.receive(&stop,Instant::now()+Duration::from_secs(5)).is_err());}}
     #[test] fn refuse_incompatible_protocol(){let mut cmd=Command::new("pwsh");cmd.args(["-NoProfile","-Command","Write-Output '{\"type\":\"ready\",\"protocol\":99}'"]);assert!(Worker::spawn(cmd,&AtomicBool::new(false),Duration::from_secs(10)).is_err());}
 }

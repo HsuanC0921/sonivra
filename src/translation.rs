@@ -1,7 +1,7 @@
 use anyhow::{Context,Result,bail};
 use futures_util::StreamExt;
 use serde_json::{Value,json};
-use std::{collections::VecDeque,io::{BufRead,BufReader},net::TcpListener,os::windows::process::CommandExt,process::{Command,Stdio},sync::{Arc,Mutex,atomic::AtomicBool},time::{Duration,Instant}};
+use std::{collections::VecDeque,io::{BufRead,BufReader},net::TcpListener,process::Command,sync::{Arc,Mutex,atomic::AtomicBool},time::{Duration,Instant}};
 use crate::{config::{Translation,Vocabulary},pipeline::Cancellation,process::{NativeChild,Role}};
 
 fn safe(text:&str)->String{text.replace("<|plamo:","<\u{200b}|plamo:")}
@@ -32,11 +32,11 @@ impl Translator {
             if !this.cfg.model.is_file(){bail!("Translation model missing: {}",this.cfg.model.display());}
             let port=TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
             this.endpoint=format!("http://127.0.0.1:{port}/v1");
-            let child=Command::new(&this.cfg.runtime).creation_flags(0x08000000)
-                .args(["--host","127.0.0.1","--port",&port.to_string(),"-m"])
+            let mut command=Command::new(&this.cfg.runtime);
+            command.args(["--host","127.0.0.1","--port",&port.to_string(),"-m"])
                 .arg(&this.cfg.model).args(["--ctx-size",&this.cfg.context_size.to_string(),"--n-gpu-layers",&this.cfg.gpu_layers.to_string(),"--parallel","1","--threads","8","--no-webui","--jinja","--no-prefill-assistant"])
-                .args(["--load-mode",if this.cfg.mmap{"mmap"}else{"none"}])
-                .stdout(Stdio::null()).stderr(Stdio::piped()).spawn().context("Cannot start llama.cpp. Download runtime and check native dependencies")?;
+                .args(["--load-mode",if this.cfg.mmap{"mmap"}else{"none"}]);
+            let child=crate::process::spawn_worker(&mut command,false).context("Cannot start llama.cpp. Download runtime and check native dependencies")?;
             let mut child=NativeChild::own(child,Role::Translation)?;
             let stderr=child.stderr.take().unwrap();let tail=this.tail.clone();
             std::thread::spawn(move||{for line in BufReader::new(stderr).lines(){let Ok(line)=line else{break};let mut t=tail.lock().unwrap();if t.len()==32{t.pop_front();}t.push_back(line.chars().take(2048).collect());}});
@@ -66,6 +66,15 @@ impl Translator {
             let context=history.iter().skip(history.len().saturating_sub(cfg.history_turns)).map(|(s,t)|format!("{s} => {t}")).collect::<Vec<_>>().join("\n");
             let target=if cfg.target_lang=="zh-hant"{"臺灣繁體中文"}else{&cfg.target_lang};
             ("chat/completions",json!({"model":cfg.model_id,"messages":[{"role":"user","content":format!("【背景資訊】\n{}\n{}\n詞彙表：\n{}\n將以下文本翻譯為{}，只輸出譯文，不要解釋：\n\n{}",cfg.context,context,glossary,target,source)}],"stream":true,"temperature":cfg.temperature,"max_tokens":cfg.max_tokens,"top_p":0.6,"top_k":20,"repeat_penalty":1.05}))
+        }else if cfg.family=="hy-mt3"{
+            let target=if cfg.target_lang=="zh-hant"{"繁体中文"}else{&cfg.target_lang};
+            let mut prompt=String::new();
+            let background=[cfg.context.as_str(),&history.iter().skip(history.len().saturating_sub(cfg.history_turns)).map(|(s,t)|format!("{s} => {t}")).collect::<Vec<_>>().join("\n")].into_iter().filter(|s|!s.is_empty()).collect::<Vec<_>>().join("\n");
+            if !background.is_empty(){prompt.push_str("【背景信息】\n");prompt.push_str(&background);prompt.push('\n');}
+            if !glossary.is_empty(){prompt.push_str("参考下面的翻译：\n");for (s,t) in Vocabulary::parse(&cfg.glossary).glossary{prompt.push_str(&format!("{s} 翻译成 {t}\n"));}}
+            if background.is_empty(){prompt.push_str(&format!("将以下文本翻译为 {target}，注意只需要输出翻译后的结果，不要额外解释：\n\n{source}"));}
+            else{prompt.push_str(&format!("请结合背景信息将以下文本翻译为 {target}。\n【待翻译文本】\n{source}"));}
+            ("chat/completions",json!({"model":cfg.model_id,"messages":[{"role":"user","content":prompt}],"stream":true,"temperature":cfg.temperature,"max_tokens":cfg.max_tokens,"top_p":0.6,"top_k":20,"repeat_penalty":1.05}))
         }else{
             let mut messages=vec![json!({"role":"system","content":format!("Translate {} to {} for live subtitles. Output only one faithful natural translation. {}{}",if cfg.source_lang=="auto"{"the text (any language)"}else{&cfg.source_lang},cfg.target_lang,cfg.context,if glossary.is_empty(){String::new()}else{format!("\nAlways translate these terms this way:\n{glossary}")})})];
             for (s,t) in history.iter().skip(history.len().saturating_sub(cfg.history_turns)){messages.push(json!({"role":"user","content":s}));messages.push(json!({"role":"assistant","content":t}));}

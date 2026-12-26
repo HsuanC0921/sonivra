@@ -131,7 +131,7 @@ component SubtitlePanel inherits HorizontalLayout {
     Rectangle { background: root.panel-color.with-alpha(root.bg-opacity); border-radius: root.radius;
         VerticalLayout { padding: 10px; padding-left: 16px; padding-right: 16px; spacing: root.gap * 1px;
             // Earlier lines stay above, smaller and dimmed, so a missed line can still be read.
-            for h[i] in root.history : Rectangle { opacity: max(0.28, 0.66 - 0.07 * (root.history.length - 1 - i)); preferred-height: col.preferred-height;
+            for h[i] in root.history : Rectangle { opacity: max(0.52, 0.82 - 0.08 * (root.history.length - 1 - i)); preferred-height: col.preferred-height;
                 col := VerticalLayout { width: parent.width; spacing: 0px;
                     // 0 translation, 1 original, 2 both. A line without a translation yet falls back to its original.
                     for part in [0, 1] : Rectangle {
@@ -170,6 +170,7 @@ export component Overlay inherits Window {
     in property <bool> pass-through;
     in property <bool> preview;
     in property <bool> needs-setup;
+    in property <bool> compact-actions;
     in property <string> source;
     in property <string> target;
     in property <string> pending;      // e.g. "Translating" shown where the translation will appear
@@ -253,11 +254,11 @@ export component Overlay inherits Window {
                         Text { text: root.status-line; color: #c9d3dc; font-size: 12px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                     }
                 }
-                if !root.running && !root.loading : BarButton { icon: "\u{E768}"; label: I18n.tr("action.start"); emphasized: true; clicked => { root.start(); } }
-                if root.running && !root.paused : BarButton { icon: "\u{E769}"; label: I18n.tr("action.pause"); clicked => { root.pause(); } }
-                if root.running && root.paused : BarButton { icon: "\u{E768}"; label: I18n.tr("action.resume"); emphasized: true; clicked => { root.pause(); } }
-                if root.running || root.loading : BarButton { icon: "\u{E71A}"; label: I18n.tr("action.stop"); clicked => { root.stop(); } }
-                BarButton { icon: "\u{E72E}"; label: I18n.tr("action.lock"); clicked => { root.toggle-lock(); } }
+                if !root.running && !root.loading : BarButton { icon: "\u{E768}"; label: I18n.tr("action.start"); emphasized: true; compact: root.compact-actions; clicked => { root.start(); } }
+                if root.running && !root.paused : BarButton { icon: "\u{E769}"; label: I18n.tr("action.pause"); compact: root.compact-actions; clicked => { root.pause(); } }
+                if root.running && root.paused : BarButton { icon: "\u{E768}"; label: I18n.tr("action.resume"); emphasized: true; compact: root.compact-actions; clicked => { root.pause(); } }
+                if root.running || root.loading : BarButton { icon: "\u{E71A}"; label: I18n.tr("action.stop"); compact: root.compact-actions; clicked => { root.stop(); } }
+                BarButton { icon: "\u{E72E}"; label: I18n.tr("action.lock"); compact: root.compact-actions; clicked => { root.toggle-lock(); } }
                 BarButton { icon: "\u{E74E}"; label: I18n.tr("overlay.save_log"); compact: true; clicked => { root.save-log(); } }
                 BarButton { icon: "\u{E8D2}"; label: I18n.tr("quick.style"); compact: true; emphasized: root.style-open; clicked => { root.style-open = !root.style-open; } }
                 BarButton { icon: root.bar-mode == 0 ? "\u{E70E}" : "\u{E718}"; label: root.bar-mode == 0 ? I18n.tr("overlay.collapse_bar") : I18n.tr("overlay.pin_bar"); compact: true; clicked => { root.toggle-bar(); } }
@@ -410,7 +411,7 @@ component Field inherits HorizontalLayout {
     in property <string> label;
     in property <string> hint;
     spacing: 12px;
-    VerticalLayout { width: 34%; alignment: LayoutAlignment.center; spacing: 2px;
+    VerticalLayout { preferred-width: 220px; min-width: 168px; alignment: LayoutAlignment.center; spacing: 2px;
         Label { text: root.label; }
         if root.hint != "" : Muted { text: root.hint; }
     }
@@ -508,22 +509,24 @@ component ValueSlider inherits HorizontalLayout {
     Text { text: root.display; width: 74px; color: Palette.foreground; font-size: 13px; vertical-alignment: center; horizontal-alignment: right; }
 }
 
-component StepRow inherits HorizontalLayout {
+component StepRow inherits VerticalLayout {
     in property <int> number;
     in property <bool> done;
     in property <string> title;
     in property <string> detail;
-    spacing: 12px;
-    Rectangle { width: 26px; height: 26px; border-radius: 13px; background: root.done ? #4c9a6a : #ffffff1a;
-        accessible-role: text; accessible-label: root.done ? I18n.tr("setup.done") : I18n.tr("setup.todo");
-        if root.done : Icon { text: "\u{E73E}"; color: white; font-size: 12px; }
-        if !root.done : Text { text: root.number; color: white; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+    spacing: 8px;
+    HorizontalLayout { spacing: 12px;
+        Rectangle { width: 26px; height: 26px; border-radius: 13px; background: root.done ? #4c9a6a : #ffffff1a;
+            accessible-role: text; accessible-label: root.done ? I18n.tr("setup.done") : I18n.tr("setup.todo");
+            if root.done : Icon { text: "\u{E73E}"; color: white; font-size: 12px; }
+            if !root.done : Text { text: root.number; color: white; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        VerticalLayout { horizontal-stretch: 1; spacing: 2px; alignment: LayoutAlignment.center;
+            Label { text: root.title; font-weight: 600; wrap: word-wrap; }
+            if root.detail != "" : Muted { text: root.detail; }
+        }
     }
-    VerticalLayout { horizontal-stretch: 1; spacing: 2px; alignment: LayoutAlignment.center;
-        Label { text: root.title; font-weight: 600; }
-        if root.detail != "" : Muted { text: root.detail; }
-    }
-    HorizontalLayout { spacing: 6px; alignment: LayoutAlignment.end; @children }
+    HorizontalLayout { padding-left: 38px; spacing: 8px; alignment: LayoutAlignment.start; @children }
 }
 
 export component Settings inherits Window {
@@ -770,8 +773,11 @@ export component Settings inherits Window {
                         background: #1a1b1d;
                         accessible-role: image; accessible-label: I18n.tr("subs.live_preview");
                         // Light, mid and dark backdrops: the outline must hold on all three.
-                        Rectangle { x: 0px; width: parent.width / 3; background: #dcd7ce; }
-                        Rectangle { x: parent.width / 3; width: parent.width / 3; background: #56684a; }
+                        HorizontalLayout {
+                            Rectangle { horizontal-stretch: 1; background: #dcd7ce; }
+                            Rectangle { horizontal-stretch: 1; background: #56684a; }
+                            Rectangle { horizontal-stretch: 1; background: #1a1b1d; }
+                        }
                         Text { x: parent.width - self.width - 12px; y: 8px; text: I18n.tr("subs.live_preview"); color: #ffffff90; font-size: 11px; }
                         preview-panel := SubtitlePanel { x: 20px; width: parent.width - 40px; height: self.preferred-height; y: max(8px, parent.height - self.height - 16px);
                             source: root.demo-source; target: root.demo-target; source-face: root.font-names[root.source-font-index]; target-face: root.font-names[root.target-font-index];
@@ -794,15 +800,17 @@ export component Settings inherits Window {
                         Card { title: I18n.tr("setup.title");
                             Muted { text: I18n.tr("setup.intro"); }
                             StepRow { number: 1; done: root.runtime-ok; title: I18n.tr("setup.runtime"); detail: root.runtime-detail;
-                                if !root.runtime-ok : Button { text: root.runtime-action; enabled: !root.download-busy; clicked => { root.install-runtimes(); } }
+                                if !root.runtime-ok && root.runtime-action != "" : Button { text: root.runtime-action; enabled: !root.download-busy; clicked => { root.install-runtimes(); } }
                             }
                             StepRow { number: 2; done: root.asr-ok; title: I18n.tr("setup.asr"); detail: root.asr-detail;
                                 Button { text: I18n.tr("action.choose_file"); clicked => { root.choose-model(0); } }
-                                if !root.asr-ok : AccentButton { text: root.rec-asr-action; enabled: !root.download-busy; clicked => { root.download-recommended(0); } }
+                                if !root.asr-ok && root.rec-asr-action != "" : AccentButton { text: root.rec-asr-action; enabled: !root.download-busy; clicked => { root.download-recommended(0); } }
                             }
                             StepRow { number: 3; done: root.translation-ok || !root.translate-enabled; title: I18n.tr("setup.translation"); detail: root.translate-enabled ? root.translation-detail : I18n.tr("setup.translation_off");
                                 if root.translate-enabled : Button { text: I18n.tr("action.choose_file"); clicked => { root.choose-model(1); } }
-                                if root.translate-enabled && !root.translation-ok : Button { text: root.rec-translation-action; enabled: !root.download-busy; clicked => { root.download-recommended(1); } }
+                                if root.translate-enabled && !root.translation-ok && root.rec-translation-action != "" : AccentButton { text: root.rec-translation-action; enabled: !root.download-busy; clicked => { root.download-recommended(1); } }
+                            }
+                            HorizontalLayout { padding-left: 38px;
                                 Toggle { text: I18n.tr("setup.translate_switch"); checked <=> root.translate-enabled; toggled => { root.commit(); } }
                             }
                             if root.download-busy : HorizontalLayout { spacing: 10px;
@@ -811,7 +819,7 @@ export component Settings inherits Window {
                                 Button { text: I18n.tr("action.cancel"); clicked => { root.cancel-download(); } }
                             }
                             StepRow { number: 4; done: root.rms > 0.002; title: I18n.tr("setup.audio"); detail: I18n.tr("setup.audio_detail");
-                                ComboBox { model: root.audio-names; current-index <=> root.audio-index; width: 220px; selected => { root.commit(); } }
+                                ComboBox { model: root.audio-names; current-index <=> root.audio-index; min-width: 320px; selected => { root.commit(); } }
                             }
                             HorizontalLayout { padding-left: 38px; spacing: 10px;
                                 Bar { progress: min(1, root.rms * 14); horizontal-stretch: 1; accessible-label: I18n.tr("audio.level"); }
@@ -1020,7 +1028,7 @@ export component Settings inherits Window {
                                 ComboBox { horizontal-stretch: 1; model: root.runtime-names; current-index <=> root.runtime-family; selected => { root.commit(); } }
                             }
                             HorizontalLayout { alignment: LayoutAlignment.start; spacing: 8px;
-                                Button { text: root.runtime-action; enabled: !root.download-busy && !root.running && !root.loading; clicked => { root.install-runtimes(); } }
+                                if root.runtime-action != "" : Button { text: root.runtime-action; enabled: !root.download-busy && !root.running && !root.loading; clicked => { root.install-runtimes(); } }
                             }
                         }
                         if root.download-busy : Card {
@@ -1085,7 +1093,7 @@ export component Settings inherits Window {
                                 ComboBox { horizontal-stretch: 1; enabled: root.translate-enabled; model: root.translation-lang-names; current-index <=> root.target-lang-index; selected => { root.commit(); } }
                             }
                             Field { label: I18n.tr("lang.format"); hint: I18n.tr("lang.format_hint");
-                                ComboBox { horizontal-stretch: 1; enabled: root.translate-enabled; model: ["PLaMo 3", "Hy-MT2", "OpenAI chat"]; current-index <=> root.translation-family; selected => { root.commit(); } }
+                                ComboBox { horizontal-stretch: 1; enabled: root.translate-enabled; model: ["PLaMo 3", "Hy-MT", "OpenAI chat"]; current-index <=> root.translation-family; selected => { root.commit(); } }
                             }
                             Label { text: I18n.tr("lang.context"); }
                             Muted { text: I18n.tr("lang.context_hint"); }

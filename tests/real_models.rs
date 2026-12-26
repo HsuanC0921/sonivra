@@ -14,7 +14,7 @@ fn actual_worker_crash_restart_and_model_device_switch(){
     let mut cfg=config();let stop=AtomicBool::new(false);let audio=audio::read_wav(&sample()).unwrap();
     let mut worker=Worker::start(&cfg.asr,&stop).unwrap();let pid=worker.pid();
     let status=std::process::Command::new("taskkill.exe").args(["/PID",&pid.to_string(),"/F"]).status().unwrap();assert!(status.success());assert!(worker.transcribe(1,&audio,&cfg.asr,&[],"",&stop).is_err());drop(worker);
-    for device in ["CPU","Vulkan0"]{cfg.asr.device=device.into();let mut worker=Worker::start(&cfg.asr,&stop).unwrap();let pid=worker.pid();assert!(worker.transcribe(2,&audio,&cfg.asr,&[],"",&stop).unwrap().contains("ヨット"));drop(worker);assert_eq!(sonivra::metrics::rss(pid),0,"Old worker still resident");}
+    for device in ["CPU","Vulkan0"]{cfg.asr.device=device.into();let mut worker=Worker::start(&cfg.asr,&stop).unwrap();let pid=worker.pid();assert!(worker.transcribe(2,&audio,&cfg.asr,&[],"",&stop).unwrap().contains("ヨット"));drop(worker);let deadline=std::time::Instant::now()+std::time::Duration::from_secs(2);while sonivra::metrics::rss(pid)!=0&&std::time::Instant::now()<deadline{std::thread::sleep(std::time::Duration::from_millis(50));}assert_eq!(sonivra::metrics::rss(pid),0,"Old worker still resident");}
 }
 #[test]
 #[ignore="Requires a real translation runtime and downloaded model weights"]

@@ -105,7 +105,7 @@ fn load(c:&Ctx){
     s.set_asr_prompt(cfg.asr.prompt.as_str().into());s.set_asr_threads(cfg.asr.threads as i32);
     let tr=&cfg.translation;s.set_translate_enabled(tr.enabled);s.set_translation_lang_names(strings(st.tr_langs.iter().map(languages::display)));
     s.set_source_lang_index(st.tr_langs.iter().position(|l|l.code==tr.source_lang).unwrap_or(0) as i32);s.set_target_lang_index(st.tr_langs.iter().position(|l|l.code==tr.target_lang).unwrap_or(0) as i32);
-    s.set_translation_family(match tr.family.as_str(){"plamo3"=>0,"hy-mt2"=>1,_=>2});s.set_translation_context(tr.context.as_str().into());s.set_glossary(tr.glossary.as_str().into());
+    s.set_translation_family(match tr.family.as_str(){"plamo3"=>0,"hy-mt2"|"hy-mt3"=>1,_=>2});s.set_translation_context(tr.context.as_str().into());s.set_glossary(tr.glossary.as_str().into());
     s.set_local_translation(tr.local);s.set_refine(tr.refine);s.set_interim_translate(tr.interim);s.set_endpoint(tr.endpoint.as_str().into());s.set_model_id(tr.model_id.as_str().into());s.set_gpu_layers(tr.gpu_layers);s.set_context_size(tr.context_size as i32);s.set_max_tokens(tr.max_tokens as i32);s.set_temperature(tr.temperature);s.set_debounce_ms(tr.debounce_ms as i32);s.set_history_turns(tr.history_turns as i32);s.set_mmap(tr.mmap);
     s.set_asr_runtime(cfg.asr.runtime.to_string_lossy().as_ref().into());s.set_translation_runtime(tr.runtime.to_string_lossy().as_ref().into());
     s.set_asr_path(cfg.asr.model.to_string_lossy().as_ref().into());s.set_translation_path(tr.model.to_string_lossy().as_ref().into());
@@ -121,10 +121,11 @@ fn collect(c:&Ctx)->Result<Config>{
     if let Some(l)=st.asr_langs.get(s.get_asr_lang_index() as usize){cfg.asr.language=l.code.clone();}
     if let Some(d)=st.asr_devices.get(s.get_asr_device_index() as usize).and_then(|d|d.split_whitespace().next()){cfg.asr.device=d.into();}
     cfg.asr.prompt=s.get_asr_prompt().to_string();cfg.asr.threads=s.get_asr_threads() as u32;cfg.asr.runtime=s.get_asr_runtime().as_str().into();
+    let hy3=cfg.translation.family=="hy-mt3"||cfg.translation.model.to_string_lossy().to_lowercase().contains("hy-mt3");
     let tr=&mut cfg.translation;tr.enabled=s.get_translate_enabled();
     if let Some(l)=st.tr_langs.get(s.get_source_lang_index() as usize){tr.source_lang=l.code.clone();}
     if let Some(l)=st.tr_langs.get(s.get_target_lang_index() as usize){tr.target_lang=l.code.clone();}
-    tr.family=["plamo3","hy-mt2","chat"][s.get_translation_family().clamp(0,2) as usize].into();tr.context=s.get_translation_context().to_string();tr.glossary=s.get_glossary().to_string();
+    tr.family=match s.get_translation_family().clamp(0,2){0=>"plamo3".into(),1=>if hy3{"hy-mt3".into()}else{"hy-mt2".into()},_=>"chat".into()};tr.context=s.get_translation_context().to_string();tr.glossary=s.get_glossary().to_string();
     tr.local=s.get_local_translation();tr.endpoint=s.get_endpoint().to_string();tr.model_id=s.get_model_id().to_string();tr.gpu_layers=s.get_gpu_layers();tr.context_size=s.get_context_size() as u32;tr.max_tokens=s.get_max_tokens() as u32;tr.temperature=(s.get_temperature()*10.).round()/10.;tr.debounce_ms=s.get_debounce_ms() as u32;tr.history_turns=s.get_history_turns() as usize;tr.refine=s.get_refine();tr.interim=s.get_interim_translate();tr.mmap=s.get_mmap();tr.runtime=s.get_translation_runtime().as_str().into();
     let sub=&mut cfg.subtitles;sub.enabled=s.get_overlay_visible();sub.locked=s.get_overlay_locked();sub.click_through=s.get_click_through();
     if let Some(f)=st.fonts.get(s.get_source_font_index() as usize){sub.source_font=f.clone();}if let Some(f)=st.fonts.get(s.get_target_font_index() as usize){sub.font=f.clone();}
@@ -147,7 +148,7 @@ fn commit_with(c:&Ctx,new:Config){
     let (running,loading)={let s=c.engine.snapshot.lock().unwrap();(s.running,s.loading)};
     if running&&new.audio!=old.audio{let mut audio=new.audio.clone();audio.record_dir=transcripts_dir(c);if let Err(e)=c.engine.send(Control::Vad(audio)){fail(c,"settings",format!("{e:#}"));}}
     if (running||loading)&&(new.asr!=old.asr||new.translation!=old.translation){c.st.borrow_mut().reload_pending=true;}
-    if new.gpu_reserve_mb!=old.gpu_reserve_mb{refresh_hardware(c);}
+    if new.gpu_reserve_mb!=old.gpu_reserve_mb||new.asr.language!=old.asr.language{refresh_hardware(c);}
     if new.transcript.keep_lines<old.transcript.keep_lines{let mut st=c.st.borrow_mut();while st.transcript.len()>new.transcript.keep_lines as usize{st.transcript.pop_front();}st.scroll=st.scroll.min(st.transcript.len());st.log_version+=1;}
     apply_overlay(c);
 }
@@ -246,7 +247,7 @@ fn refresh_hardware(c:&Ctx){
     let vendor=|v:u32|match v{0x10de=>"NVIDIA",0x1002=>"AMD",0x8086=>"Intel",_=>""};
     let gpus:Vec<String>=h.adapters.iter().filter(|a|!a.software).map(|a|tf(l,"hw.gpu",&[&format!("{} {}",vendor(a.vendor),a.name).trim().replace("NVIDIA NVIDIA","NVIDIA").replace("AMD AMD","AMD").replace("Intel Intel","Intel"),&format!("{:.1}",a.dedicated_bytes as f64/1073741824.)])).collect();
     c.settings.set_hardware_text(format!("{}\n{}",if gpus.is_empty(){t(l,"hw.no_gpu")}else{gpus.join("\n")},tf(l,"hw.ram",&[&format!("{:.1}",h.ram_total as f64/1073741824.),&format!("{:.1}",h.ram_available as f64/1073741824.)])).into());
-    let r=hardware::recommend(&h,st.cfg.gpu_reserve_mb,preference);
+    let r=hardware::recommend(&h,st.cfg.gpu_reserve_mb,preference,&st.cfg.asr.language);
     c.settings.set_recommendation(format!("{}\n{}\n{}",tf(l,"rec.pair",&[&model_name(&r.asr_file),&model_name(&r.translation_file)]),tf(l,"rec.estimate",&[&r.estimated_model_mib,&r.available_budget_mib]),if r.gpu_layers>0{t(l,"rec.capacity_only")}else{t(l,"rec.cpu")}).into());
     st.recommendation=Some(r);
 }
@@ -297,13 +298,13 @@ fn finish_download(c:&Ctx,done:String){
 fn use_model(c:&Ctx,i:usize){
     let Some(m)=c.st.borrow().catalog.get(i).cloned()else{return};let path=c.st.borrow().home.join("models").join(&m.file);
     if !path.is_file(){download(c,Job::Model(i),true);c.st.borrow_mut().auto_use=Some(m.file);return;}
-    edit(c,|cfg|if m.kind=="asr"{cfg.asr.model=path;}else{cfg.translation.model=path;cfg.translation.local=true;cfg.translation.family=match m.architecture.as_str(){"plamo3"=>"plamo3","hy-mt2"=>"hy-mt2",_=>"chat"}.into();});
+    edit(c,|cfg|if m.kind=="asr"{cfg.asr.model=path;}else{cfg.translation.model=path;cfg.translation.local=true;cfg.translation.family=match m.architecture.as_str(){"plamo3"=>"plamo3","hy-mt2"=>"hy-mt2","hy-mt3"=>"hy-mt3",_=>"chat"}.into();});
 }
 fn choose_model(c:&Ctx,kind:i32){
     let l=lang(c);let Some(file)=rfd::FileDialog::new().set_title(t(l,"dialog.choose_model")).add_filter(t(l,"dialog.gguf"),&["gguf"]).pick_file()else{return};
     if let Err(e)=models::validate_gguf(&file){fail(c,"file",format!("{}: {e:#}",file.display()));return;}
     let lower=file_name(&file).to_lowercase();
-    edit(c,|cfg|if kind==0{cfg.asr.model=file;}else{cfg.translation.model=file;cfg.translation.local=true;cfg.translation.family=if lower.contains("plamo"){"plamo3"}else if lower.contains("hy-mt"){"hy-mt2"}else{"chat"}.into();});
+    edit(c,|cfg|if kind==0{cfg.asr.model=file;}else{cfg.translation.model=file;cfg.translation.local=true;cfg.translation.family=if lower.contains("plamo"){"plamo3"}else if lower.contains("hy-mt3"){"hy-mt3"}else if lower.contains("hy-mt"){"hy-mt2"}else{"chat"}.into();});
 }
 fn refresh_asr_devices(c:&Ctx){
     let runtime=c.st.borrow().cfg.asr.runtime.clone();let mut found=Vec::new();
@@ -336,6 +337,8 @@ fn model_rows(c:&Ctx,snap:&Snapshot)->Vec<ModelRow>{
 fn phase_key(s:&Snapshot,paused:bool)->&'static str{match s.phase{Phase::Idle=>"phase.idle",Phase::LoadingAsr=>"phase.loading_asr",Phase::LoadingTranslation=>"phase.loading_translation",Phase::Listening=>if paused{"phase.paused"}else{"phase.listening"},Phase::Reconnecting=>"phase.reconnecting",Phase::Stopped=>"phase.stopped",Phase::Failed=>"phase.failed",Phase::Testing=>"phase.testing",Phase::TestDone=>"phase.test_done",Phase::TestFailed=>"phase.test_failed"}}
 
 fn tick(c:&Ctx){
+    let overlay=c.overlay.window();let logical_width=overlay.size().width as f32/overlay.scale_factor().max(0.1);
+    c.overlay.set_compact_actions(logical_width<820.);
     let snap=c.engine.snapshot.lock().unwrap().clone();let l=lang(c);let paused=c.engine.paused.load(Ordering::Relaxed);
     // The lock must be released before finish_download, which locks the snapshot again.
     let finished=c.engine.snapshot.lock().unwrap().download_done.take();
@@ -513,7 +516,7 @@ pub fn run(config:Config,home:PathBuf,config_path:PathBuf,args:&[String])->Resul
     on!(settings.on_commit,|c|commit(c));
     on!(settings.on_dismiss_error,|c|c.engine.snapshot.lock().unwrap().clear_error());
     on!(settings.on_error_action_clicked,|c,action|match action{1=>c.settings.set_page(3),2=>start(c),3=>c.settings.set_page(2),4=>{let job=c.st.borrow().last_job.clone();if let Some(job)=job{download(c,job,false);}},_=>{}});
-    on!(settings.on_reset_overlay,|c|{edit(c,|cfg|{let d=sonivra::config::Subtitles::default();cfg.subtitles.width=d.width;cfg.subtitles.height=d.height;cfg.subtitles.enabled=true;cfg.subtitles.locked=false;});c.overlay.window().set_size(slint::LogicalSize::new(960.,190.));ensure_on_screen(c,true);});
+    on!(settings.on_reset_overlay,|c|{let d=sonivra::config::Subtitles::default();edit(c,|cfg|{cfg.subtitles.width=d.width;cfg.subtitles.height=d.height;cfg.subtitles.enabled=true;cfg.subtitles.locked=false;});c.overlay.window().set_size(slint::LogicalSize::new(d.width as f32,d.height as f32));ensure_on_screen(c,true);});
     on!(settings.on_snap,|c,edge|snap(c,edge==0));
     on!(settings.on_apply_preset,|c,preset|{if preset==3{let l=lang(c);if !confirm(l,&t(l,"confirm.reset_look")){return;}}edit(c,|cfg|{let s=&mut cfg.subtitles;match preset{3=>{let k=s.clone();*s=sonivra::config::Subtitles{enabled:k.enabled,locked:k.locked,click_through:k.click_through,width:k.width,height:k.height,x:k.x,y:k.y,bar:k.bar,anchor_top:k.anchor_top,show_status:k.show_status,hold_ms:k.hold_ms,history:k.history,..Default::default()};},0=>{s.opacity=0;s.effect=1;s.font_size=32;},1=>{s.opacity=60;s.effect=2;s.font_size=30;},_=>{s.opacity=45;s.effect=1;s.font_size=44;}}s.enabled=true;})});
     on!(settings.on_save_transcript,|c,kind|save_transcript(c,kind));on!(settings.on_clear_transcript,|c|clear_transcript(c));
@@ -528,7 +531,7 @@ pub fn run(config:Config,home:PathBuf,config_path:PathBuf,args:&[String])->Resul
     on!(settings.on_download_model,|c,i|download(c,Job::Model(i as usize),true));
     on!(settings.on_use_model,|c,i|use_model(c,i as usize));
     on!(settings.on_remove_model,|c,i|{let l=lang(c);let Some(m)=c.st.borrow().catalog.get(i as usize).cloned()else{return};let path=c.st.borrow().home.join("models").join(&m.file);if path.exists()&&confirm(l,&tf(l,"confirm.remove",&[&model_name(&m.file),&path.display()])){if let Err(e)=std::fs::remove_file(&path){fail(c,"file",format!("{}: {e}",path.display()));}}});
-    on!(settings.on_apply_recommendation,|c|{let Some(r)=c.st.borrow().recommendation.clone()else{return};let home=c.st.borrow().home.clone();edit(c,|cfg|{cfg.asr.model=home.join("models").join(&r.asr_file);cfg.translation.model=home.join("models").join(&r.translation_file);cfg.asr.device=r.asr_device.clone();cfg.translation.gpu_layers=r.gpu_layers;cfg.translation.family="plamo3".into();cfg.translation.local=true;cfg.translation.runtime=home.join("runtime").join(&r.runtime_variant).join("llama-server.exe");});});
+    on!(settings.on_apply_recommendation,|c|{let Some(r)=c.st.borrow().recommendation.clone()else{return};let home=c.st.borrow().home.clone();edit(c,|cfg|{cfg.asr.model=home.join("models").join(&r.asr_file);cfg.translation.model=home.join("models").join(&r.translation_file);cfg.asr.device=r.asr_device.clone();cfg.translation.gpu_layers=r.gpu_layers;cfg.translation.family=if r.translation_file.to_lowercase().contains("hy-mt3"){"hy-mt3"}else{"plamo3"}.into();cfg.translation.local=true;cfg.translation.runtime=home.join("runtime").join(&r.runtime_variant).join("llama-server.exe");});});
     on!(settings.on_test_translation,|c|{let cfg=c.st.borrow().cfg.clone();if let Err(e)=c.engine.send(Control::Translate(cfg,c.settings.get_test_text().to_string())){fail(c,"translation_test",format!("{e:#}"));}});
     on!(settings.on_test_asr,|c|{let l=lang(c);if let Some(file)=rfd::FileDialog::new().set_title(t(l,"dialog.choose_wav")).add_filter(t(l,"dialog.wav"),&["wav"]).pick_file(){let cfg=c.st.borrow().cfg.clone();if needs_setup(&cfg){c.settings.set_page(0);return;}if let Err(e)=c.engine.send(Control::File(cfg,file)){fail(c,"file",format!("{e:#}"));}}});
     on!(settings.on_open_data_folder,|c|{let home=c.st.borrow().home.clone();if let Err(e)=std::process::Command::new("explorer.exe").arg(&home).spawn(){fail(c,"file",format!("{e:#}"));}});
@@ -537,7 +540,7 @@ pub fn run(config:Config,home:PathBuf,config_path:PathBuf,args:&[String])->Resul
     c.settings.set_test_text("今日は少し寒いですね。配信を見ながら、温かいお茶を飲んでいます。".into());
     match Tray::new("Sonivra"){Ok(tray)=>{if !tray.failed.is_empty(){let l=lang(&c);fail(&c,"overlay",tf(l,"hotkey.failed",&[&tray.failed.join(", ")]));}*c.tray.borrow_mut()=Some(tray);},Err(e)=>fail(&c,"overlay",format!("{e:#}"))}
     apply_overlay(&c);
-    if needs_setup(&c.st.borrow().cfg)||args.iter().any(|a|a=="--settings"){show_settings(&c);}
+    if needs_setup(&c.st.borrow().cfg)||args.iter().any(|a|a=="--settings"||a=="--snapshot"){show_settings(&c);}
     if let Some(i)=args.iter().position(|a|a=="--page"){if let Some(p)=args.get(i+1).and_then(|p|p.parse().ok()){c.settings.set_page(p);show_settings(&c);}}
     if args.iter().any(|a|a=="--preview"){c.settings.set_preview(true);commit(&c);}
     let auto=c.st.borrow().cfg.autostart&&!needs_setup(&c.st.borrow().cfg);
