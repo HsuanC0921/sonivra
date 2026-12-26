@@ -16,7 +16,7 @@ fn copies_context(before:&str,prompt:&str,text:&str,samples:usize)->bool{
     let tail:String={let c:Vec<char>=before.chars().collect();c[c.len().saturating_sub(8)..].iter().collect()};
     let p:Vec<char>=prompt.chars().collect();
     let list=p.windows(5).any(|w|w[1..4].iter().any(|c|*c=='、'||*c=='\n')&&text.contains(&w.iter().collect::<String>()));
-    (tail.chars().count()>=8&&text.contains(&tail))||list||text.chars().count()>10+samples*15/16000
+    (tail.chars().count()>=8&&text.contains(&tail))||list||text.chars().count()>10+samples*28/16000
 }
 pub struct Worker {child:NativeChild,input:ChildStdin,rx:Receiver<Result<Value,String>>,stderr:Arc<Mutex<VecDeque<String>>>,pub model:Value}
 impl Worker {
@@ -47,7 +47,7 @@ impl Worker {
     fn send(&mut self,value:Value)->Result<()>{serde_json::to_writer(&mut self.input,&value)?;self.input.write_all(b"\n")?;self.input.flush()?;Ok(())}
     fn receive(&mut self,stop:&AtomicBool,deadline:Instant)->Result<Value>{loop{
         if stop.load(Ordering::Relaxed){bail!("Cancelled");}
-        if Instant::now()>=deadline{bail!("speech.cpp timed out\n{}",self.diagnostics());}
+        if Instant::now()>=deadline{let _=self.child.kill();let _=self.child.wait();bail!("speech.cpp timed out\n{}",self.diagnostics());}
         match self.rx.recv_timeout(Duration::from_millis(50)){Ok(Ok(v))=>return Ok(v),Ok(Err(e))=>bail!("{e}"),Err(crossbeam_channel::RecvTimeoutError::Disconnected)=>bail!("speech.cpp exited\n{}",self.diagnostics()),Err(_)=>{}}
     }}
     /// `terms` are word-list entries and `before` is the text recognized just before this audio.
@@ -86,7 +86,7 @@ impl Worker {
         let before="神社の明かりがチラチラと波間に見えていました。";
         let prompt=format!("人魚、蝋燭、神社\n{before}");
         assert!(copies_context(before,&prompt,"小高い山にある。神社の明かりがチラチラと波間に見えていました。",16000*6));
-        assert!(copies_context(before,&prompt,"冷たい暗い波の間を泳いで陸の方に向かって近づいてきました。",16000));
+        assert!(copies_context(before,&prompt,"冷たい暗い波の間を泳いで陸の方に向かって近づいてきました。",8000));
         assert!(copies_context(before,&prompt,"人魚、蝋燭、神社。",16000*2));
         assert!(!copies_context(before,&prompt,"章終わり。",16000));
         assert!(!copies_context(before,&prompt,"人魚は神社に蝋燭をあげました。",16000*3));

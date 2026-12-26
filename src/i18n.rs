@@ -2,7 +2,7 @@
 use std::{collections::HashMap,fmt::Display,sync::OnceLock};
 pub const LANGS:[&str;3]=["zh-TW","en","ja"];
 /// Error categories set by the engine and GUI. Each has `err.<key>` and `fix.<key>` text.
-pub const ERROR_KEYS:[&str;10]=["settings","asr_load","translation_load","audio","asr","translation","translation_test","file","download","overlay"];
+pub const ERROR_KEYS:[&str;12]=["settings","recovered","asr_load","translation_load","audio","asr","translation","translation_test","file","record","download","overlay"];
 type Catalog=HashMap<String,String>;
 fn parse(text:&str)->Catalog{serde_json::from_str(text.trim_start_matches('\u{feff}')).expect("UI catalog")}
 fn catalogs()->&'static [Catalog;3]{static C:OnceLock<[Catalog;3]>=OnceLock::new();C.get_or_init(||[parse(include_str!("../locales/zh-TW.json")),parse(include_str!("../locales/en.json")),parse(include_str!("../locales/ja.json"))])}

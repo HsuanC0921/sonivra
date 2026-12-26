@@ -1,17 +1,17 @@
 //! Notification-area icon and the global lock hotkey. They are the recovery path when the
 //! subtitle window is locked with mouse pass-through or hidden.
-use anyhow::{Result,bail};
+use anyhow::{Context,Result,bail};
 use std::cell::RefCell;
 use windows::{core::{PCWSTR,w},Win32::{Foundation::{HWND,LPARAM,LRESULT,POINT,WPARAM},Graphics::Gdi::HBRUSH,System::LibraryLoader::GetModuleHandleW,
     UI::{Input::KeyboardAndMouse::{MOD_ALT,MOD_CONTROL,MOD_NOREPEAT,RegisterHotKey,UnregisterHotKey},Shell::{NIF_ICON,NIF_MESSAGE,NIF_TIP,NIM_ADD,NIM_DELETE,NIM_MODIFY,NOTIFYICONDATAW,Shell_NotifyIconW},
     WindowsAndMessaging::*}}};
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum Command{ToggleLock,ToggleOverlay,OpenSettings,ResetPosition,Quit,Pause,Back,Forward,Bigger,Smaller,Save}
+pub enum Command{ToggleLock,ToggleOverlay,OpenSettings,ResetPosition,Quit,Pause,Stop,Back,Forward,Bigger,Smaller,Save,Copy}
 const WM_TRAY:u32=WM_APP+1;
 /// Global shortcuts. They work while the subtitle window lets the mouse pass through.
 /// (display name, virtual key, command, UI text key)
-pub const HOTKEYS:[(&str,u32,Command,&str);8]=[
+pub const HOTKEYS:[(&str,u32,Command,&str);9]=[
     ("Ctrl+Alt+L",'L' as u32,Command::ToggleLock,"hotkey.lock"),
     ("Ctrl+Alt+P",'P' as u32,Command::Pause,"hotkey.pause"),
     ("Ctrl+Alt+H",'H' as u32,Command::ToggleOverlay,"hotkey.show"),
@@ -20,9 +20,10 @@ pub const HOTKEYS:[(&str,u32,Command,&str);8]=[
     ("Ctrl+Alt+=",0xBB,Command::Bigger,"hotkey.bigger"),
     ("Ctrl+Alt+-",0xBD,Command::Smaller,"hotkey.smaller"),
     ("Ctrl+Alt+S",'S' as u32,Command::Save,"hotkey.save"),
+    ("Ctrl+Alt+C",'C' as u32,Command::Copy,"hotkey.copy"),
 ];
 pub const HOTKEY:&str=HOTKEYS[0].0;
-pub struct MenuLabels{pub transport:String,pub lock:String,pub show:String,pub settings:String,pub reset:String,pub quit:String,pub locked:bool,pub visible:bool}
+pub struct MenuLabels{pub transport:String,pub stop:String,pub lock:String,pub show:String,pub copy:String,pub settings:String,pub reset:String,pub quit:String,pub locked:bool,pub visible:bool,pub can_stop:bool}
 thread_local!{
     static QUEUE:RefCell<Vec<Command>>=const{RefCell::new(Vec::new())};
     static MENU:RefCell<Option<MenuLabels>>=const{RefCell::new(None)};
@@ -36,8 +37,10 @@ unsafe fn menu(hwnd:HWND){unsafe{
     let Ok(menu)=CreatePopupMenu() else{return};
     MENU.with(|m|{if let Some(l)=&*m.borrow(){
         let flag=|on:bool|if on{MF_STRING|MF_CHECKED}else{MF_STRING};
-        let transport=wide(&l.transport);let _=AppendMenuW(menu,MF_STRING,6,PCWSTR(transport.as_ptr()));let _=AppendMenuW(menu,MF_SEPARATOR,0,PCWSTR::null());
-        let items=[(1usize,&l.show,flag(l.visible)),(2,&l.lock,flag(l.locked)),(3,&l.reset,MF_STRING),(4,&l.settings,MF_STRING)];
+        let transport=wide(&l.transport);let _=AppendMenuW(menu,MF_STRING,6,PCWSTR(transport.as_ptr()));
+        if l.can_stop{let stop=wide(&l.stop);let _=AppendMenuW(menu,MF_STRING,7,PCWSTR(stop.as_ptr()));}
+        let _=AppendMenuW(menu,MF_SEPARATOR,0,PCWSTR::null());
+        let items=[(1usize,&l.show,flag(l.visible)),(2,&l.lock,flag(l.locked)),(8,&l.copy,MF_STRING),(3,&l.reset,MF_STRING),(4,&l.settings,MF_STRING)];
         for (id,text,flags) in items{let text=wide(text);let _=AppendMenuW(menu,flags,id,PCWSTR(text.as_ptr()));}
         let _=AppendMenuW(menu,MF_SEPARATOR,0,PCWSTR::null());
         let quit=wide(&l.quit);let _=AppendMenuW(menu,MF_STRING,5,PCWSTR(quit.as_ptr()));
@@ -47,7 +50,7 @@ unsafe fn menu(hwnd:HWND){unsafe{
     let _=SetForegroundWindow(hwnd);
     let chosen=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,point.x,point.y,Some(0),hwnd,None).0;
     let _=DestroyMenu(menu);
-    match chosen{1=>push(Command::ToggleOverlay),2=>push(Command::ToggleLock),3=>push(Command::ResetPosition),4=>push(Command::OpenSettings),5=>push(Command::Quit),6=>push(Command::Pause),_=>{}}
+        match chosen{1=>push(Command::ToggleOverlay),2=>push(Command::ToggleLock),3=>push(Command::ResetPosition),4=>push(Command::OpenSettings),5=>push(Command::Quit),6=>push(Command::Pause),7=>push(Command::Stop),8=>push(Command::Copy),_=>{}}
 }}
 unsafe extern "system" fn proc(hwnd:HWND,msg:u32,wparam:WPARAM,lparam:LPARAM)->LRESULT{unsafe{
     match msg{
@@ -100,3 +103,25 @@ impl Drop for Tray{fn drop(&mut self){unsafe{
     let _=Shell_NotifyIconW(NIM_DELETE,&data);for id in &self.registered{let _=UnregisterHotKey(Some(self.hwnd),*id);}
     let _=DestroyIcon(self.icon);let _=DestroyWindow(self.hwnd);
 }}}
+
+/// Puts Unicode text on the clipboard. Used when the subtitle window lets the mouse pass through.
+pub fn copy_text(text:&str)->Result<()>{
+    use windows::Win32::{Foundation::{GlobalFree,HANDLE},System::{DataExchange::{CloseClipboard,EmptyClipboard,OpenClipboard,SetClipboardData},Memory::{GMEM_MOVEABLE,GlobalAlloc,GlobalLock,GlobalUnlock}}};
+    let mut wide:Vec<u16>=text.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe{
+        OpenClipboard(None).context("OpenClipboard")?;
+        let result=(||{
+            EmptyClipboard().context("EmptyClipboard")?;
+            let bytes=wide.len()*std::mem::size_of::<u16>();
+            let memory=GlobalAlloc(GMEM_MOVEABLE,bytes).context("GlobalAlloc")?;
+            let pointer=GlobalLock(memory);
+            if pointer.is_null(){let _=GlobalFree(Some(memory));bail!("GlobalLock failed");}
+            std::ptr::copy_nonoverlapping(wide.as_mut_ptr(),pointer.cast::<u16>(),wide.len());
+            let _=GlobalUnlock(memory);
+            if SetClipboardData(13,Some(HANDLE(memory.0))).is_err(){let _=GlobalFree(Some(memory));bail!("SetClipboardData failed");}
+            Ok(())
+        })();
+        let _=CloseClipboard();
+        result
+    }
+}

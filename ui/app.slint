@@ -72,7 +72,7 @@ component SubText inherits Rectangle {
     opacity: root.alpha;
     property <length> o: max(1px, root.size / 16 * root.outline / 2);
     property <TextHorizontalAlignment> h: root.align == 0 ? TextHorizontalAlignment.left : root.align == 2 ? TextHorizontalAlignment.right : TextHorizontalAlignment.center;
-    preferred-height: main.preferred-height; min-height: main.min-height;
+    preferred-height: main.preferred-height; min-height: main.preferred-height;
     property <length> w: min(main.preferred-width, root.width);
     // Band: a box that hugs the text, so the picture around it stays visible.
     if root.effect == 3 : Rectangle { width: root.w + root.size * 0.7; height: root.height + root.size * 0.16;
@@ -82,10 +82,11 @@ component SubText inherits Rectangle {
     for d in root.effect == 1 ? [{x: -root.o, y: 0px, a: 0.92}, {x: root.o, y: 0px, a: 0.92}, {x: 0px, y: -root.o, a: 0.92}, {x: 0px, y: root.o, a: 0.92}, {x: -root.o * 0.7, y: -root.o * 0.7, a: 0.92}, {x: root.o * 0.7, y: root.o * 0.7, a: 0.92}, {x: -root.o * 0.7, y: root.o * 0.7, a: 0.92}, {x: root.o * 0.7, y: -root.o * 0.7, a: 0.92},
             {x: -root.o * 1.7, y: 0px, a: 0.3}, {x: root.o * 1.7, y: 0px, a: 0.3}, {x: 0px, y: -root.o * 1.7, a: 0.3}, {x: 0px, y: root.o * 1.7, a: 0.3}, {x: -root.o * 1.2, y: -root.o * 1.2, a: 0.3}, {x: root.o * 1.2, y: root.o * 1.2, a: 0.3}, {x: -root.o * 1.2, y: root.o * 1.2, a: 0.3}, {x: root.o * 1.2, y: -root.o * 1.2, a: 0.3}]
         : root.effect == 2 ? [{x: root.o * 2.4, y: root.o * 2.4, a: 0.28}, {x: root.o * 1.2, y: root.o * 1.2, a: 0.72}] : [] : Text {
-        x: d.x; y: d.y; width: root.width; height: root.height; text: root.text; font-family: root.face; font-size: root.size;
+        x: d.x; y: d.y; width: root.width; height: main.preferred-height; text: root.text; font-family: root.face; font-size: root.size;
         font-weight: root.bold ? 700 : 600; color: root.edge.with-alpha(d.a); wrap: word-wrap; horizontal-alignment: root.h; vertical-alignment: center;
     }
-    main := Text { width: root.width; height: root.height; text: root.text; font-family: root.face; font-size: root.size; font-weight: root.bold ? 700 : 600; color: root.tint; wrap: word-wrap; horizontal-alignment: root.h; vertical-alignment: center; }
+    // Height follows the wrapped text. Binding it to the parent collapses the line and clips the wrap.
+    main := Text { width: root.width; text: root.text; font-family: root.face; font-size: root.size; font-weight: root.bold ? 700 : 600; color: root.tint; wrap: word-wrap; horizontal-alignment: root.h; vertical-alignment: center; }
 }
 
 component Edge inherits TouchArea {
@@ -127,6 +128,9 @@ component SubtitlePanel inherits HorizontalLayout {
     in property <color> edge-color: #000000;
     in property <float> text-alpha: 1;
     property <length> source-size: root.size * (root.show-target ? root.source-scale : 1) * 1px;
+    // Translation-only keeps the original on screen until the translation is ready.
+    property <bool> source-shown: root.show-source || !root.show-target || root.target == "";
+    property <bool> interim-source-shown: root.show-source || !root.show-target || root.interim-target == "";
     alignment: !root.fit ? LayoutAlignment.stretch : root.align == 0 ? LayoutAlignment.start : root.align == 2 ? LayoutAlignment.end : LayoutAlignment.center;
     Rectangle { background: root.panel-color.with-alpha(root.bg-opacity); border-radius: root.radius;
         VerticalLayout { padding: 10px; padding-left: 16px; padding-right: 16px; spacing: root.gap * 1px;
@@ -144,13 +148,13 @@ component SubtitlePanel inherits HorizontalLayout {
             }
             if root.translation-first && root.show-target && root.target != "" : SubText { text: root.target; face: root.target-face; size: root.size * 1px; tint: root.target-tint; effect: root.effect; bold: root.target-bold; align: root.align; outline: root.outline; edge: root.edge-color; alpha: root.text-alpha; }
             if root.translation-first && root.show-target && root.target == "" && root.pending != "" : Text { text: root.pending; color: root.target-tint.with-alpha(0.6); font-size: max(12px, root.size * 0.5px); horizontal-alignment: center; }
-            if root.show-source && root.source != "" : SubText { text: root.source; face: root.source-face; size: root.source-size; tint: root.source-tint; effect: root.effect; bold: root.source-bold; align: root.align; outline: root.outline; edge: root.edge-color; alpha: root.text-alpha; }
+            if root.source-shown && root.source != "" : SubText { text: root.source; face: root.source-face; size: root.source-size; tint: root.source-tint; effect: root.effect; bold: root.source-bold; align: root.align; outline: root.outline; edge: root.edge-color; alpha: root.text-alpha; }
             if !root.translation-first && root.show-target && root.target != "" : SubText { text: root.target; face: root.target-face; size: root.size * 1px; tint: root.target-tint; effect: root.effect; bold: root.target-bold; align: root.align; outline: root.outline; edge: root.edge-color; alpha: root.text-alpha; }
             if !root.translation-first && root.show-target && root.target == "" && root.pending != "" : Text { text: root.pending; color: root.target-tint.with-alpha(0.6); font-size: max(12px, root.size * 0.5px); horizontal-alignment: center; }
             // Provisional recognition of the sentence still being spoken.
-            if root.interim != "" : Rectangle { opacity: 0.55; preferred-height: iv.preferred-height;
+            if root.interim != "" && (root.interim-source-shown || (root.interim-target != "" && root.show-target)) : Rectangle { opacity: 0.55; preferred-height: iv.preferred-height;
                 iv := VerticalLayout { spacing: 0px;
-                    next := SubText { text: root.interim; face: root.source-face; size: root.source-size; tint: root.source-tint; effect: root.effect; align: root.align; outline: root.outline; edge: root.edge-color; alpha: root.text-alpha; }
+                    if root.interim-source-shown : next := SubText { text: root.interim; face: root.source-face; size: root.source-size; tint: root.source-tint; effect: root.effect; align: root.align; outline: root.outline; edge: root.edge-color; alpha: root.text-alpha; }
                     if root.interim-target != "" && root.show-target : SubText { text: root.interim-target; face: root.target-face; size: root.size * 0.8px; tint: root.target-tint; effect: root.effect; align: root.align; outline: root.outline; edge: root.edge-color; alpha: root.text-alpha; }
                 }
             }
@@ -218,6 +222,7 @@ export component Overlay inherits Window {
     callback quit();
     callback toggle-bar();
     callback save-log();
+    callback copy();
     callback quick-style(int, int);       // kind, value: see gui.rs
     in-out property <bool> style-open;
     property <[color]> swatches: [#FFF3CF, #FFFFFF, #FFE15A, #8FE3FF, #B6F0A8, #FFB8D2];
@@ -232,7 +237,7 @@ export component Overlay inherits Window {
     Timer { interval: 900ms; running: !root.any-hover && root.bar-shown; triggered => { root.bar-shown = false; } }
     in property <string> interim;
     in property <string> interim-target;
-    property <bool> has-text: root.interim != "" || (root.show-source && root.source != "") || (root.show-target && (root.target != "" || root.pending != ""));
+    property <bool> has-text: (root.interim != "" && (root.show-source || !root.show-target || root.interim-target == "" || (root.interim-target != "" && root.show-target))) || ((root.show-source || !root.show-target || root.target == "") && root.source != "") || (root.show-target && (root.target != "" || root.pending != ""));
     init => { Palette.color-scheme = ColorScheme.dark; }
 
     hover := TouchArea { enabled: !root.pass-through; pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.right { root.open-settings(); } } scroll-event(e) => { if e.delta-y != 0 && (e.modifiers.control || e.modifiers.shift) { root.quick-style(e.modifiers.control ? 0 : 6, e.delta-y > 0 ? 1 : -1); return accept; } if e.delta-y > 0 { root.scroll-by(1); return accept; } if e.delta-y < 0 { root.scroll-by(-1); return accept; } return reject; } }
@@ -260,6 +265,7 @@ export component Overlay inherits Window {
                 if root.running || root.loading : BarButton { icon: "\u{E71A}"; label: I18n.tr("action.stop"); compact: root.compact-actions; clicked => { root.stop(); } }
                 BarButton { icon: "\u{E72E}"; label: I18n.tr("action.lock"); compact: root.compact-actions; clicked => { root.toggle-lock(); } }
                 BarButton { icon: "\u{E74E}"; label: I18n.tr("overlay.save_log"); compact: true; clicked => { root.save-log(); } }
+                BarButton { icon: "\u{E8C8}"; label: I18n.tr("overlay.copy"); compact: true; clicked => { root.copy(); } }
                 BarButton { icon: "\u{E8D2}"; label: I18n.tr("quick.style"); compact: true; emphasized: root.style-open; clicked => { root.style-open = !root.style-open; } }
                 BarButton { icon: root.bar-mode == 0 ? "\u{E70E}" : "\u{E718}"; label: root.bar-mode == 0 ? I18n.tr("overlay.collapse_bar") : I18n.tr("overlay.pin_bar"); compact: true; clicked => { root.toggle-bar(); } }
                 BarButton { icon: "\u{E713}"; label: I18n.tr("action.settings"); compact: true; clicked => { root.open-settings(); } }
@@ -269,13 +275,13 @@ export component Overlay inherits Window {
         }
         // Clipped from the far side: when text outgrows the window, the oldest line goes first, never the newest.
         Rectangle { vertical-stretch: 1; clip: true; min-height: 0px;
-          VerticalLayout { width: parent.width; height: self.preferred-height; y: root.anchor-top ? 0px : parent.height - self.preferred-height; padding: 12px; padding-top: 6px; spacing: 6px;
+          VerticalLayout { width: parent.width; height: self.preferred-height; y: root.anchor-top && self.preferred-height <= parent.height ? 0px : parent.height - self.preferred-height; padding: 12px; padding-top: 6px; spacing: 6px;
             if root.has-text : SubtitlePanel { source: root.source; target: root.target; pending: root.pending; activity: root.activity; interim: root.interim; interim-target: root.interim-target; history: root.history; history-mode: root.history-mode;
                 source-face: root.source-face; target-face: root.target-face; size: root.size; gap: root.gap; effect: root.effect; bg-opacity: root.bg-opacity;
                 show-source: root.show-source; show-target: root.show-target; translation-first: root.translation-first; source-tint: root.source-tint; target-tint: root.target-tint;
                 panel-color: root.panel-color; source-scale: root.source-scale; align: root.align; outline: root.outline; source-bold: root.source-bold; target-bold: root.target-bold; fit: root.fit; radius: root.radius;
                 edge-color: root.edge-color; text-alpha: root.text-alpha; }
-            if !root.has-text && root.status-line != "" && (root.chrome || root.status-level == 2 || (root.status-level == 1 && root.show-status)) : HorizontalLayout { alignment: LayoutAlignment.center;
+            if root.status-line != "" && ((root.has-text && root.status-level == 2) || (!root.has-text && (root.chrome || root.status-level == 2 || (root.status-level == 1 && root.show-status)))) : HorizontalLayout { alignment: LayoutAlignment.center;
                 Rectangle { background: root.status-level == 2 ? #4a1d18e6 : #121315cc; border-radius: 14px; height: 30px; width: pill.preferred-width + 28px;
                     pill := Text { text: root.status-line; color: root.status-level == 2 ? #ffd2cc : #e6ecf2; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
                     TouchArea { enabled: root.status-level == 2 || root.needs-setup; mouse-cursor: pointer; clicked => { root.open-settings(); } }
@@ -287,7 +293,7 @@ export component Overlay inherits Window {
     // Badges float over the top edge so a tall subtitle can never clip them.
     // Quick style strip: the common look changes without leaving the subtitles.
     if root.chrome && root.style-open : Rectangle { y: root.bar-mode != 2 ? 48px : 8px; height: 40px;
-        width: min(parent.width - 16px, strip.preferred-width); x: (parent.width - self.width) / 2;
+        width: min(parent.width - 16px, strip.preferred-width); x: (parent.width - self.width) / 2; clip: true;
         background: #121315f2; border-radius: 8px; border-width: 1px; border-color: #ffffff24;
         TouchArea { }
         strip := HorizontalLayout { padding: 5px; padding-left: 8px; padding-right: 8px; spacing: 2px;
@@ -411,11 +417,11 @@ component Field inherits HorizontalLayout {
     in property <string> label;
     in property <string> hint;
     spacing: 12px;
-    VerticalLayout { preferred-width: 220px; min-width: 168px; alignment: LayoutAlignment.center; spacing: 2px;
+    VerticalLayout { preferred-width: 248px; min-width: 168px; alignment: LayoutAlignment.center; spacing: 2px;
         Label { text: root.label; }
         if root.hint != "" : Muted { text: root.hint; }
     }
-    HorizontalLayout { horizontal-stretch: 1; spacing: 8px; alignment: LayoutAlignment.stretch; @children }
+    HorizontalLayout { horizontal-stretch: 1; spacing: 8px; alignment: LayoutAlignment.center; @children }
 }
 
 
@@ -530,7 +536,7 @@ component StepRow inherits VerticalLayout {
 }
 
 export component Settings inherits Window {
-    title: I18n.tr("settings.title"); preferred-width: 900px; preferred-height: 660px; min-width: 660px; min-height: 480px;
+    title: I18n.tr("settings.title"); preferred-width: 900px; preferred-height: 740px; min-width: 660px; min-height: 480px;
     background: #18191b; default-font-family: I18n.lang == 2 ? "Yu Gothic UI" : I18n.lang == 1 ? "Segoe UI" : "Microsoft JhengHei UI"; default-font-size: 13px;
     in property <image> app-icon; icon: root.app-icon;
     in-out property <int> page: 0;
@@ -554,6 +560,7 @@ export component Settings inherits Window {
     in property <string> performance;
     in property <string> model-info;
     // setup
+    in property <bool> needs-setup;
     in property <bool> runtime-ok;
     in property <bool> asr-ok;
     in property <bool> translation-ok;
@@ -597,6 +604,10 @@ export component Settings inherits Window {
     in-out property <float> radius: 8;
     in property <string> demo-source;
     in property <string> demo-target;
+    in property <string> demo-prev-source;
+    in property <string> demo-prev-target;
+    in property <bool> overlay-checked;
+    in property <bool> audio-checked;
     in-out property <bool> translation-first;
     in property <string> transcript;
     in property <[string]> keep-names;
@@ -609,9 +620,16 @@ export component Settings inherits Window {
     in-out property <int> keep-index: 1;
     in-out property <bool> save-files;
     in-out property <bool> mix-mic;
+    in property <bool> mic-source;
+    in property <[string]> mic-names;
+    in-out property <int> mic-index;
     in-out property <bool> record-audio;
     in-out property <bool> live-file;
+    in property <string> live-file-url;
+    in property <string> live-file-hint;
+    in property <string> live-file-path;
     in-out property <bool> autostart;
+    in-out property <bool> launch-at-login;
     in-out property <string> log-query;
     in-out property <bool> log-follow: true;
     in property <string> log-text;
@@ -634,6 +652,7 @@ export component Settings inherits Window {
     in property <string> hardware-text;
     in property <string> recommendation;
     in-out property <int> preference;
+    in-out property <length> settings-scroll;
     in-out property <int> gpu-reserve-mb;
     in-out property <int> runtime-family;
     in property <[string]> runtime-names;
@@ -667,7 +686,7 @@ export component Settings inherits Window {
     in-out property <int> context-size: 4096;
     in-out property <int> max-tokens: 256;
     in-out property <float> temperature: 0;
-    in-out property <int> debounce-ms: 80;
+    in-out property <int> debounce-ms: 0;
     in-out property <int> history-turns: 4;
     in-out property <int> asr-threads: 8;
     in-out property <bool> mmap: true;
@@ -684,6 +703,8 @@ export component Settings inherits Window {
     callback apply-preset(int);
     callback export-profile();
     callback import-profile();
+    callback import-glossary();
+    callback export-glossary();
     callback save-transcript(int);        // 0 TXT, 1 SRT
     callback clear-transcript();
     callback open-transcripts();
@@ -700,6 +721,7 @@ export component Settings inherits Window {
     callback test-translation();
     callback test-asr();
     callback open-data-folder();
+    callback copy-obs-url();
 
     init => { Palette.color-scheme = ColorScheme.dark; }
 
@@ -707,17 +729,17 @@ export component Settings inherits Window {
         Rectangle { width: 196px; background: #111214;
             VerticalLayout { padding: 12px; spacing: 4px;
                 HorizontalLayout { padding: 6px; padding-bottom: 14px; spacing: 8px;
-                    Rectangle { width: 10px; height: 10px; y: (parent.height - 10px) / 2; border-radius: 5px; background: root.error-summary != "" ? #ff7a6b : root.running && !root.paused ? #5bbf7a : root.loading ? #ffd166 : #6b7785; }
+                    Rectangle { width: 10px; height: 10px; y: (parent.height - 10px) / 2; border-radius: 5px; background: root.error-summary != "" ? #ff7a6b : root.running && !root.paused ? #5bbf7a : root.loading ? #ffd166 : root.needs-setup ? #e0a43a : #6b7785; }
                     Text { text: "Sonivra"; color: white; font-size: 20px; font-weight: 600; }
                 }
                 VerticalLayout { spacing: 2px; accessible-role: tab-list;
-                    NavItem { icon: "\u{E80F}"; label: I18n.tr("nav.home"); selected: root.page == 0; activate => { root.page = 0; } }
-                    NavItem { icon: "\u{E8C1}"; label: I18n.tr("nav.subtitles"); selected: root.page == 1; activate => { root.page = 1; } }
-                    NavItem { icon: "\u{E767}"; label: I18n.tr("nav.audio"); selected: root.page == 2; activate => { root.page = 2; } }
-                    NavItem { icon: "\u{E8F1}"; label: I18n.tr("nav.models"); selected: root.page == 3; activate => { root.page = 3; } }
-                    NavItem { icon: "\u{E8C2}"; label: I18n.tr("nav.language"); selected: root.page == 4; activate => { root.page = 4; } }
-                    NavItem { icon: "\u{E81C}"; label: I18n.tr("nav.transcript"); selected: root.page == 6; activate => { root.page = 6; } }
-                    NavItem { icon: "\u{E9D9}"; label: I18n.tr("nav.advanced"); selected: root.page == 5; activate => { root.page = 5; } }
+                    NavItem { icon: "\u{E80F}"; label: I18n.tr("nav.home"); selected: root.page == 0; activate => { root.page = 0; root.settings-scroll = 0px; } }
+                    NavItem { icon: "\u{E8C1}"; label: I18n.tr("nav.subtitles"); selected: root.page == 1; activate => { root.page = 1; root.settings-scroll = 0px; } }
+                    NavItem { icon: "\u{E767}"; label: I18n.tr("nav.audio"); selected: root.page == 2; activate => { root.page = 2; root.settings-scroll = 0px; } }
+                    NavItem { icon: "\u{E8F1}"; label: I18n.tr("nav.models"); selected: root.page == 3; activate => { root.page = 3; root.settings-scroll = 0px; } }
+                    NavItem { icon: "\u{E8C2}"; label: I18n.tr("nav.language"); selected: root.page == 4; activate => { root.page = 4; root.settings-scroll = 0px; } }
+                    NavItem { icon: "\u{E81C}"; label: I18n.tr("nav.transcript"); selected: root.page == 6; activate => { root.page = 6; root.settings-scroll = 0px; } }
+                    NavItem { icon: "\u{E9D9}"; label: I18n.tr("nav.advanced"); selected: root.page == 5; activate => { root.page = 5; root.settings-scroll = 0px; } }
                 }
                 Rectangle { vertical-stretch: 1; }
                 Muted { text: I18n.tr("ui.language"); }
@@ -734,7 +756,7 @@ export component Settings inherits Window {
                         if root.device-text != "" : Muted { text: root.device-text; overflow: elide; wrap: no-wrap; }
                     }
                     if !root.running && root.loading : Button { text: I18n.tr("action.cancel"); clicked => { root.stop(); } }
-                    if !root.running && !root.loading : AccentButton { text: I18n.tr("action.start"); clicked => { root.start(); } }
+                    if !root.running && !root.loading : AccentButton { text: root.needs-setup ? I18n.tr("status.needs_setup") : I18n.tr("action.start"); clicked => { root.start(); } }
                     if root.running : Button { text: root.paused ? I18n.tr("action.resume") : I18n.tr("action.pause"); clicked => { root.pause(); } }
                     if root.running : Button { text: I18n.tr("action.stop_unload"); clicked => { root.stop(); } }
                 }
@@ -769,7 +791,7 @@ export component Settings inherits Window {
                         Text { text: I18n.tr("page.subtitles"); color: white; font-size: 20px; font-weight: 600; wrap: word-wrap; }
                         Muted { text: I18n.tr("page.subtitles_desc"); font-size: 13px; }
                     }
-                    Rectangle { height: clamp(preview-panel.preferred-height + 52px, 150px, 280px); border-radius: 8px; clip: true;
+                    Rectangle { height: clamp(preview-panel.preferred-height + 56px, 168px, 440px); border-radius: 8px; clip: true;
                         background: #1a1b1d;
                         accessible-role: image; accessible-label: I18n.tr("subs.live_preview");
                         // Light, mid and dark backdrops: the outline must hold on all three.
@@ -779,16 +801,17 @@ export component Settings inherits Window {
                             Rectangle { horizontal-stretch: 1; background: #1a1b1d; }
                         }
                         Text { x: parent.width - self.width - 12px; y: 8px; text: I18n.tr("subs.live_preview"); color: #ffffff90; font-size: 11px; }
-                        preview-panel := SubtitlePanel { x: 20px; width: parent.width - 40px; height: self.preferred-height; y: max(8px, parent.height - self.height - 16px);
+                        preview-panel := SubtitlePanel { x: 20px; width: parent.width - 40px; height: self.preferred-height; y: max(12px, parent.height - self.height - 16px);
                             source: root.demo-source; target: root.demo-target; source-face: root.font-names[root.source-font-index]; target-face: root.font-names[root.target-font-index];
                             size: round(root.font-size); gap: round(root.line-gap); effect: root.effect; bg-opacity: root.bg-opacity / 100; show-source: root.show-mode != 1; show-target: root.show-mode != 2 && root.translate-enabled;
                             translation-first: root.translation-first; source-tint: root.source-tint; target-tint: root.target-tint; panel-color: root.panel-color; source-scale: root.source-scale / 100;
                             align: root.align; outline: round(root.outline); source-bold: root.source-bold; target-bold: root.target-bold; fit: root.fit-text; radius: round(root.radius) * 1px;
-                            edge-color: root.edge-color; text-alpha: root.text-opacity / 100; }
+                            edge-color: root.edge-color; text-alpha: root.text-opacity / 100; history-mode: root.history-mode;
+                            history: root.history-lines > 0 ? [{ source: root.demo-prev-source, target: root.demo-prev-target }] : []; }
                     }
                 }
             }
-            ScrollView { vertical-stretch: 1;
+            settings-view := ScrollView { vertical-stretch: 1; content-y <=> root.settings-scroll;
                 HorizontalLayout { alignment: LayoutAlignment.center;
                 VerticalLayout { padding: 24px; padding-top: 20px; spacing: 14px; alignment: LayoutAlignment.start; max-width: 880px; preferred-width: 880px; horizontal-stretch: 1;
                     if root.page != 1 : VerticalLayout { spacing: 4px; padding-bottom: 4px;
@@ -800,14 +823,14 @@ export component Settings inherits Window {
                         Card { title: I18n.tr("setup.title");
                             Muted { text: I18n.tr("setup.intro"); }
                             StepRow { number: 1; done: root.runtime-ok; title: I18n.tr("setup.runtime"); detail: root.runtime-detail;
-                                if !root.runtime-ok && root.runtime-action != "" : Button { text: root.runtime-action; enabled: !root.download-busy; clicked => { root.install-runtimes(); } }
+                                if !root.runtime-ok && root.runtime-action != "" : Button { text: root.runtime-action; enabled: !root.download-busy && !root.running && !root.loading; clicked => { root.install-runtimes(); } }
                             }
                             StepRow { number: 2; done: root.asr-ok; title: I18n.tr("setup.asr"); detail: root.asr-detail;
-                                Button { text: I18n.tr("action.choose_file"); clicked => { root.choose-model(0); } }
+                                if !root.asr-ok : Button { text: I18n.tr("action.choose_file"); clicked => { root.choose-model(0); } }
                                 if !root.asr-ok && root.rec-asr-action != "" : AccentButton { text: root.rec-asr-action; enabled: !root.download-busy; clicked => { root.download-recommended(0); } }
                             }
                             StepRow { number: 3; done: root.translation-ok || !root.translate-enabled; title: I18n.tr("setup.translation"); detail: root.translate-enabled ? root.translation-detail : I18n.tr("setup.translation_off");
-                                if root.translate-enabled : Button { text: I18n.tr("action.choose_file"); clicked => { root.choose-model(1); } }
+                                if root.translate-enabled && !root.translation-ok : Button { text: I18n.tr("action.choose_file"); clicked => { root.choose-model(1); } }
                                 if root.translate-enabled && !root.translation-ok && root.rec-translation-action != "" : AccentButton { text: root.rec-translation-action; enabled: !root.download-busy; clicked => { root.download-recommended(1); } }
                             }
                             HorizontalLayout { padding-left: 38px;
@@ -818,14 +841,14 @@ export component Settings inherits Window {
                                 Label { text: root.download-text; }
                                 Button { text: I18n.tr("action.cancel"); clicked => { root.cancel-download(); } }
                             }
-                            StepRow { number: 4; done: root.rms > 0.002; title: I18n.tr("setup.audio"); detail: I18n.tr("setup.audio_detail");
+                            StepRow { number: 4; done: root.audio-checked; title: I18n.tr("setup.audio"); detail: I18n.tr("setup.audio_detail");
                                 ComboBox { model: root.audio-names; current-index <=> root.audio-index; min-width: 320px; selected => { root.commit(); } }
                             }
                             HorizontalLayout { padding-left: 38px; spacing: 10px;
                                 Bar { progress: min(1, root.rms * 14); horizontal-stretch: 1; accessible-label: I18n.tr("audio.level"); }
                                 Muted { text: root.voice ? I18n.tr("audio.voice") : root.running ? I18n.tr("audio.quiet") : I18n.tr("audio.level_hint"); width: 160px; }
                             }
-                            StepRow { number: 5; done: root.overlay-visible; title: I18n.tr("setup.overlay"); detail: I18n.tr("setup.overlay_detail");
+                            StepRow { number: 5; done: root.overlay-checked; title: I18n.tr("setup.overlay"); detail: I18n.tr("setup.overlay_detail");
                                 Button { text: root.preview ? I18n.tr("overlay.end_preview") : I18n.tr("action.preview"); clicked => { root.preview = !root.preview; root.overlay-visible = true; root.commit(); } }
                             }
                         }
@@ -838,6 +861,9 @@ export component Settings inherits Window {
                             }
                             Field { label: I18n.tr("home.autostart"); hint: I18n.tr("home.autostart_hint");
                                 Toggle { checked <=> root.autostart; toggled => { root.commit(); } }
+                            }
+                            Field { label: I18n.tr("home.launch_at_login"); hint: I18n.tr("home.launch_at_login_hint");
+                                Toggle { checked <=> root.launch-at-login; toggled => { root.commit(); } }
                             }
                             Muted { text: root.hotkey-text; }
                         }
@@ -856,6 +882,7 @@ export component Settings inherits Window {
                                 Button { text: I18n.tr("subs.preset_clean"); clicked => { root.apply-preset(0); } }
                                 Button { text: I18n.tr("subs.preset_cinema"); clicked => { root.apply-preset(1); } }
                                 Button { text: I18n.tr("subs.preset_large"); clicked => { root.apply-preset(2); } }
+                                Button { text: I18n.tr("subs.preset_contrast"); clicked => { root.apply-preset(4); } }
                                 Button { text: I18n.tr("subs.reset_look"); clicked => { root.apply-preset(3); } }
                             }
                             Field { label: I18n.tr("subs.profile"); hint: I18n.tr("subs.profile_hint");
@@ -872,7 +899,7 @@ export component Settings inherits Window {
                                 ComboBox { horizontal-stretch: 1; model: [I18n.tr("subs.history_none"), I18n.tr("subs.history_one"), I18n.tr("subs.history_two"), I18n.tr("subs.history_three"), I18n.tr("subs.history_fill")]; current-index <=> root.history-lines; selected => { root.commit(); } }
                             }
                             Field { label: I18n.tr("subs.hold"); hint: I18n.tr("subs.hold_hint");
-                                ValueSlider { label: I18n.tr("subs.hold"); minimum: 0; maximum: 60; value <=> root.hold-s; display: root.hold-s < 0.5 ? I18n.tr("subs.hold_forever") : round(root.hold-s) + " s"; changed => { root.commit(); } }
+                                ValueSlider { label: I18n.tr("subs.hold"); minimum: 0; maximum: 60; value <=> root.hold-s; display: root.hold-s < 0.5 ? I18n.tr("subs.hold_forever") : round(root.hold-s * 10) / 10 + " s"; changed => { root.commit(); } }
                             }
                             Field { label: I18n.tr("subs.translation_first");
                                 Toggle { checked <=> root.translation-first; toggled => { root.commit(); } }
@@ -975,14 +1002,17 @@ export component Settings inherits Window {
                                 ComboBox { model: root.audio-names; current-index <=> root.audio-index; horizontal-stretch: 1; selected => { root.commit(); } }
                                 Button { text: I18n.tr("action.refresh"); clicked => { root.refresh-audio(); } }
                             }
-                            Field { label: I18n.tr("audio.mix_mic"); hint: I18n.tr("audio.mix_mic_hint");
+                            if !root.mic-source : Field { label: I18n.tr("audio.mix_mic"); hint: I18n.tr("audio.mix_mic_hint");
                                 Toggle { checked <=> root.mix-mic; toggled => { root.commit(); } }
+                            }
+                            if !root.mic-source && root.mix-mic : Field { label: I18n.tr("audio.mix_mic_device"); hint: I18n.tr("audio.mix_mic_device_hint");
+                                ComboBox { horizontal-stretch: 1; model: root.mic-names; current-index <=> root.mic-index; selected => { root.commit(); } }
                             }
                             Field { label: I18n.tr("audio.record"); hint: I18n.tr("audio.record_hint");
                                 Toggle { checked <=> root.record-audio; toggled => { root.commit(); } }
                             }
-                            Field { label: I18n.tr("audio.app_only"); hint: I18n.tr("audio.app_only_hint");
-                                ComboBox { horizontal-stretch: 1; model: root.app-names; current-index <=> root.app-index; selected => { root.commit(); } }
+                            if !root.mic-source : Field { label: I18n.tr("audio.app_only"); hint: I18n.tr("audio.app_only_hint");
+                                ComboBox { height: 32px; horizontal-stretch: 1; model: root.app-names; current-index <=> root.app-index; selected => { root.commit(); } }
                             }
                             HorizontalLayout { spacing: 10px;
                                 Bar { progress: min(1, root.rms * 14); horizontal-stretch: 1; accessible-label: I18n.tr("audio.level"); }
@@ -996,16 +1026,16 @@ export component Settings inherits Window {
                                 ValueSlider { label: I18n.tr("audio.sensitivity"); minimum: 1; maximum: 100; value <=> root.sensitivity; display: round(root.sensitivity); changed => { root.commit(); } }
                             }
                             Field { label: I18n.tr("audio.silence"); hint: I18n.tr("audio.silence_hint");
-                                ValueSlider { label: I18n.tr("audio.silence"); minimum: 100; maximum: 2000; step: 50; value <=> root.silence-ms; display: round(root.silence-ms) + " ms"; changed => { root.commit(); } }
+                                ValueSlider { label: I18n.tr("audio.silence"); minimum: 50; maximum: 3000; step: 50; value <=> root.silence-ms; display: round(root.silence-ms) + " ms"; changed => { root.commit(); } }
                             }
                             Field { label: I18n.tr("audio.early"); hint: I18n.tr("audio.early_hint");
                                 Toggle { checked <=> root.early; toggled => { root.commit(); } }
                             }
                             Field { label: I18n.tr("audio.min_speech"); hint: I18n.tr("audio.min_speech_hint");
-                                ValueSlider { label: I18n.tr("audio.min_speech"); minimum: 50; maximum: 1000; step: 10; value <=> root.min-speech-ms; display: round(root.min-speech-ms) + " ms"; changed => { root.commit(); } }
+                                ValueSlider { label: I18n.tr("audio.min_speech"); minimum: 50; maximum: 5000; step: 10; value <=> root.min-speech-ms; display: round(root.min-speech-ms) + " ms"; changed => { root.commit(); } }
                             }
                             Field { label: I18n.tr("audio.max_segment"); hint: I18n.tr("audio.max_segment_hint");
-                                ValueSlider { label: I18n.tr("audio.max_segment"); minimum: 2; maximum: 30; value <=> root.max-segment-s; display: round(root.max-segment-s) + " s"; changed => { root.commit(); } }
+                                ValueSlider { label: I18n.tr("audio.max_segment"); minimum: 1; maximum: 30; value <=> root.max-segment-s; display: round(root.max-segment-s * 10) / 10 + " s"; changed => { root.commit(); } }
                             }
                         }
                     }
@@ -1058,7 +1088,7 @@ export component Settings inherits Window {
                                         Muted { text: row.purpose + "  ·  " + row.size + "  ·  " + row.license; }
                                         if row.state-kind == 1 : Bar { progress: row.progress; }
                                     }
-                                    if row.can-download : Button { text: I18n.tr("action.download"); enabled: !root.download-busy; clicked => { root.download-model(i); } }
+                                    if row.can-download : Button { text: row.state-kind == 5 ? I18n.tr("action.redownload") : I18n.tr("action.download"); enabled: !root.download-busy; clicked => { root.download-model(i); } }
                                     if row.can-use : Button { text: I18n.tr("action.use"); clicked => { root.use-model(i); } }
                                     if row.can-remove : Button { text: I18n.tr("action.remove"); enabled: !root.running && !root.loading; clicked => { root.remove-model(i); } }
                                 }
@@ -1068,29 +1098,26 @@ export component Settings inherits Window {
                     }
                     // ---------- Recognition and translation ----------
                     if root.page == 4 : VerticalLayout { spacing: 14px;
-                        Card { title: I18n.tr("lang.recognition"); note: I18n.tr("note.reload");
-                            Field { label: I18n.tr("lang.spoken");
+                        Card { title: I18n.tr("lang.recognition");
+                            Field { label: I18n.tr("lang.spoken"); hint: I18n.tr("lang.spoken_hint");
                                 ComboBox { horizontal-stretch: 1; model: root.asr-lang-names; current-index <=> root.asr-lang-index; selected => { root.commit(); } }
                             }
-                            Field { label: I18n.tr("lang.device");
-                                ComboBox { horizontal-stretch: 1; model: root.asr-device-names; current-index <=> root.asr-device-index; selected => { root.commit(); } }
+                            Field { label: I18n.tr("lang.device"); hint: I18n.tr("lang.device_hint");
+                                ComboBox { height: 32px; min-width: 380px; horizontal-stretch: 1; model: root.asr-device-names; current-index <=> root.asr-device-index; selected => { root.commit(); } }
                             }
                             Field { label: I18n.tr("lang.hints"); hint: I18n.tr("lang.hints_hint");
                                 LineEdit { horizontal-stretch: 1; text <=> root.asr-prompt; edited => { root.commit(); } }
                             }
                             Muted { text: I18n.tr("lang.no_partial"); }
                         }
-                        Card { title: I18n.tr("lang.glossary"); note: I18n.tr("note.reload");
-                            Muted { text: I18n.tr("lang.glossary_hint"); }
-                            TextEdit { text <=> root.glossary; height: 160px; edited => { root.commit(); } }
-                        }
-                        Card { title: I18n.tr("lang.translation"); note: I18n.tr("note.reload");
+                        Card { title: I18n.tr("lang.translation");
                             Toggle { text: I18n.tr("setup.translate_switch"); checked <=> root.translate-enabled; toggled => { root.commit(); } }
-                            Field { label: I18n.tr("lang.from");
-                                ComboBox { horizontal-stretch: 1; enabled: root.translate-enabled; model: root.translation-lang-names; current-index <=> root.source-lang-index; selected => { root.commit(); } }
+                            Muted { text: I18n.tr("lang.translate_live_hint"); }
+                            Field { label: I18n.tr("lang.from"); hint: I18n.tr("lang.pair_hint");
+                                ComboBox { height: 32px; min-width: 280px; horizontal-stretch: 1; enabled: root.translate-enabled; model: root.translation-lang-names; current-index <=> root.source-lang-index; selected => { root.commit(); } }
                             }
-                            Field { label: I18n.tr("lang.to");
-                                ComboBox { horizontal-stretch: 1; enabled: root.translate-enabled; model: root.translation-lang-names; current-index <=> root.target-lang-index; selected => { root.commit(); } }
+                            Field { label: I18n.tr("lang.to"); hint: I18n.tr("lang.pair_hint");
+                                ComboBox { height: 32px; min-width: 280px; horizontal-stretch: 1; enabled: root.translate-enabled; model: root.translation-lang-names; current-index <=> root.target-lang-index; selected => { root.commit(); } }
                             }
                             Field { label: I18n.tr("lang.format"); hint: I18n.tr("lang.format_hint");
                                 ComboBox { horizontal-stretch: 1; enabled: root.translate-enabled; model: ["PLaMo 3", "Hy-MT", "OpenAI chat"]; current-index <=> root.translation-family; selected => { root.commit(); } }
@@ -1098,6 +1125,14 @@ export component Settings inherits Window {
                             Label { text: I18n.tr("lang.context"); }
                             Muted { text: I18n.tr("lang.context_hint"); }
                             TextEdit { text <=> root.translation-context; height: 80px; edited => { root.commit(); } }
+                        }
+                        Card { title: I18n.tr("lang.glossary"); note: I18n.tr("note.instant");
+                            Muted { text: I18n.tr("lang.glossary_hint"); }
+                            TextEdit { text <=> root.glossary; height: 160px; edited => { root.commit(); } }
+                            HorizontalLayout { alignment: LayoutAlignment.start; spacing: 8px;
+                                Button { text: I18n.tr("action.import_glossary"); clicked => { root.import-glossary(); } }
+                                Button { text: I18n.tr("action.export_glossary"); clicked => { root.export-glossary(); } }
+                            }
                         }
                         Card { title: I18n.tr("lang.test");
                             Muted { text: I18n.tr("lang.test_hint"); }
@@ -1125,6 +1160,7 @@ export component Settings inherits Window {
                                 Button { text: I18n.tr("log.export_txt"); clicked => { root.save-transcript(0); } }
                                 Button { text: I18n.tr("log.export_srt"); clicked => { root.save-transcript(1); } }
                                 Button { text: I18n.tr("log.export_vtt"); clicked => { root.save-transcript(2); } }
+                                Button { text: I18n.tr("log.export_csv"); clicked => { root.save-transcript(3); } }
                                 Button { text: I18n.tr("log.open_folder"); clicked => { root.open-transcripts(); } }
                                 Rectangle { horizontal-stretch: 1; }
                                 DangerButton { text: I18n.tr("log.clear"); clicked => { root.clear-transcript(); } }
@@ -1134,8 +1170,15 @@ export component Settings inherits Window {
                             Field { label: I18n.tr("log.keep"); hint: I18n.tr("log.keep_hint");
                                 ComboBox { horizontal-stretch: 1; model: root.keep-names; current-index <=> root.keep-index; selected => { root.commit(); } }
                             }
-                            Field { label: I18n.tr("log.live_file"); hint: I18n.tr("log.live_file_hint");
+                            Field { label: I18n.tr("log.live_file"); hint: root.live-file-hint;
                                 Toggle { checked <=> root.live-file; toggled => { root.commit(); } }
+                            }
+                            Muted { text: root.live-file-path; }
+                            if root.live-file-url != "" : Field { label: I18n.tr("log.obs_url"); hint: I18n.tr("log.obs_hint");
+                                HorizontalLayout { spacing: 8px;
+                                    Muted { text: root.live-file-url; horizontal-stretch: 1; }
+                                    Button { text: I18n.tr("action.copy_obs"); clicked => { root.copy-obs-url(); } }
+                                }
                             }
                             Field { label: I18n.tr("log.save_files"); hint: I18n.tr("log.save_files_hint");
                                 Toggle { checked <=> root.save-files; toggled => { root.commit(); } }
@@ -1152,17 +1195,17 @@ export component Settings inherits Window {
                                 Button { text: I18n.tr("action.open_folder"); clicked => { root.open-data-folder(); } }
                             }
                         }
-                        Card { title: I18n.tr("adv.translation_engine"); note: I18n.tr("note.reload");
+                        Card { title: I18n.tr("adv.translation_engine");
                             Field { label: I18n.tr("adv.load_mode"); hint: I18n.tr("adv.load_mode_hint");
                                 ComboBox { horizontal-stretch: 1; model: [I18n.tr("adv.load_mmap"), I18n.tr("adv.load_none")]; current-index: root.mmap ? 0 : 1; selected => { root.mmap = self.current-index == 0; root.commit(); } }
                             }
                             Field { label: I18n.tr("adv.gpu_layers"); hint: I18n.tr("adv.gpu_layers_hint");
-                                SpinBox { horizontal-stretch: 1; minimum: 0; maximum: 999; value <=> root.gpu-layers; edited => { root.commit(); } }
+                                SpinBox { horizontal-stretch: 1; minimum: -1; maximum: 999; value <=> root.gpu-layers; edited => { root.commit(); } }
                             }
-                            Field { label: I18n.tr("adv.context_size");
+                            Field { label: I18n.tr("adv.context_size"); hint: I18n.tr("note.reload");
                                 SpinBox { horizontal-stretch: 1; minimum: 512; maximum: 32768; step-size: 512; value <=> root.context-size; edited => { root.commit(); } }
                             }
-                            Field { label: I18n.tr("adv.max_tokens");
+                            Field { label: I18n.tr("adv.max_tokens"); hint: I18n.tr("adv.decode_hint");
                                 SpinBox { horizontal-stretch: 1; minimum: 1; maximum: 2048; value <=> root.max-tokens; edited => { root.commit(); } }
                             }
                             Field { label: I18n.tr("adv.interim_translate"); hint: I18n.tr("adv.interim_translate_hint");
@@ -1174,13 +1217,13 @@ export component Settings inherits Window {
                             Field { label: I18n.tr("adv.history"); hint: I18n.tr("adv.history_hint");
                                 SpinBox { horizontal-stretch: 1; minimum: 0; maximum: 16; value <=> root.history-turns; edited => { root.commit(); } }
                             }
-                            Field { label: I18n.tr("adv.debounce");
+                            Field { label: I18n.tr("adv.debounce"); hint: I18n.tr("adv.decode_hint");
                                 SpinBox { horizontal-stretch: 1; minimum: 0; maximum: 1000; step-size: 10; value <=> root.debounce-ms; edited => { root.commit(); } }
                             }
-                            Field { label: I18n.tr("adv.temperature");
+                            Field { label: I18n.tr("adv.temperature"); hint: I18n.tr("adv.decode_hint");
                                 ValueSlider { label: I18n.tr("adv.temperature"); minimum: 0; maximum: 2; step: 0.1; value <=> root.temperature; display: round(root.temperature * 10) / 10; changed => { root.commit(); } }
                             }
-                            Field { label: I18n.tr("adv.asr_threads");
+                            Field { label: I18n.tr("adv.asr_threads"); hint: I18n.tr("note.reload");
                                 SpinBox { horizontal-stretch: 1; minimum: 1; maximum: 32; value <=> root.asr-threads; edited => { root.commit(); } }
                             }
                         }

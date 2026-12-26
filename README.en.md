@@ -36,6 +36,8 @@ The app is built with Rust and [Slint](https://slint.dev/). It needs no Python o
 3. Follow the setup page to download the inference runtimes and models. These are separate downloads with pinned versions and SHA-256 verification.
 4. Choose your audio source, spoken language and translation language, then start listening.
 
+Settings can also open Sonivra when you sign in to Windows.
+
 The ZIP includes a file named `portable`. While that file is beside the executable, Sonivra keeps its settings, models and transcripts there too. Without it, Sonivra uses `%LOCALAPPDATA%\Sonivra`.
 
 ### System requirements
@@ -64,43 +66,46 @@ Right-click to open settings. The title bar can stay visible, appear on hover or
 | `Ctrl+Alt+↑` / `↓` | Scroll through earlier or later subtitles |
 | `Ctrl+Alt+=` / `-` | Increase or decrease text size |
 | `Ctrl+Alt+S` | Save the current transcript |
+| `Ctrl+Alt+C` | Copy the current line, including while clicks pass through |
 
 ## Audio and languages
 
-Capture all system audio, a single app or your microphone. You can also mix the microphone with system audio. Use headphones when mixing to avoid picking up the speaker output twice.
+Capture all system audio, a single app or your microphone. You can also mix a chosen microphone with system audio. Use headphones when mixing to avoid picking up the speaker output twice.
 
-Select a spoken language or let the recognition model detect it. Automatic detection also sets the source language for translation. The translation language list has 53 entries, but each recognition and translation model has its own language coverage. A language appearing in a menu does not mean every model supports it or that every language pair has been tested.
+Select a spoken language or let the recognition model detect it. Automatic detection also sets the source language for translation. A change to the spoken language or the translation languages applies to the next sentence, without reloading the models. The translation language list has 53 entries, but each recognition and translation model has its own language coverage. A language appearing in a menu does not mean every model supports it or that every language pair has been tested.
 
 The default context note is written for Japanese-to-Traditional-Chinese subtitles. Edit it to suit your target language when changing language pairs.
 
-For transcription without translation, turn translation off. The interface is available in Traditional Chinese, English and Japanese.
+For transcription without translation, turn translation off. After the translation model is loaded, that switch applies at once and recognition keeps running. The interface is available in Traditional Chinese, English and Japanese.
 
-After a pause of about 0.2 seconds, Sonivra can recognize the sentence early and update that same line if speech continues. Translations can use recent source/translation pairs, a context note and a word list. In the word list, `original = translation` fixes a translation, `wrong -> right` corrects a frequent misrecognition, and a term on its own helps recognition. Profiles save these settings and recognition hints alongside the subtitle appearance.
+After a pause of about 0.2 seconds, Sonivra can recognize the sentence early and update that same line if speech continues. Translations can use recent source/translation pairs, a context note and a word list. In the word list, `original = translation` fixes a translation, `wrong -> right` corrects a frequent misrecognition, and a term on its own helps recognition. A change to the word list, context note or recognition hints applies to the next sentence, without reloading the models. The word list can be imported or exported; a CSV file is read as `source = translation`. Profiles save these settings and recognition hints alongside the subtitle appearance.
 
 ## Transcripts, recording and OBS
 
-Pausing or stopping does not clear the current transcript. When you resume, new lines are appended to it. Search the transcript in the app, or export it as TXT, SRT or WebVTT. The title-bar save button and `Ctrl+Alt+S` save a TXT file in `transcripts`.
+Pausing or stopping does not clear the current transcript. When you resume, new lines are appended to it. Search the transcript in the app, or export it as TXT, SRT, WebVTT or CSV. The title-bar save button and `Ctrl+Alt+S` save a TXT file in `transcripts`.
 
 Two optional outputs are available in settings:
 
-- **Live subtitle file:** writes the current on-screen subtitle to `transcripts\live.txt`, which OBS can read as a text source.
-- **Audio recording:** saves the audio sent to recognition, including silence, as a 16 kHz mono WAV. Each start creates a new recording, at roughly 115 MB per hour. Recording and transcript timestamps share the same starting point.
+- **Live subtitle file:** writes the current finished sentence and any provisional text to `transcripts\live.txt`, which OBS can read as a text source. The overlay can hide a line after its hold time; this file and the OBS page keep the last sentence until the next one or until you stop. Settings also shows a local URL for an OBS browser source. That page accepts connections from this computer only, and the same URL is reused the next time Sonivra opens. The browser source shows earlier lines, the current sentence and provisional text, and follows the overlay style.
+- **Audio recording:** saves the audio sent to recognition, including silence, as a 16 kHz mono WAV. While paused it writes silence of the same length, so later lines still line up with the recording. Each start creates a new recording, at roughly 115 MB per hour. Recording and transcript timestamps share the same starting point.
+- Stopping or quitting finishes the sentence still being recognized or translated, then saves it. Stopping while models are still loading cancels at once.
+- **Audio file test:** opens WAV, MP3, M4A, FLAC and other files or video soundtracks that Windows can decode, up to 600 seconds.
 
 Automatic transcript saving is optional. You can also choose whether earlier subtitles show the original text, the translation or both.
 
 ## Partial results and experimental options
 
-During speech, Sonivra transcribes the audio received so far every 0.8 seconds. These partial results appear dimmed and are replaced when the segment is finalized. A short pause of about 0.2 seconds can also produce an early line, which is updated if speech continues. Partial and early text can change as more audio arrives. Only finalized results are added to the transcript, and by default only those results are translated.
+During speech, Sonivra transcribes the audio received so far every 0.8 seconds. These partial results appear dimmed. If a later pass rewrites the wording, the line waits until the next pass agrees, then the finalized segment replaces it. A short pause of about 0.2 seconds can also produce an early line, which is updated if speech continues. Partial and early text can change as more audio arrives. Only finalized results are added to the transcript, and by default only those results are translated.
 
 Two optional features are off by default:
 
 - **Translate partial results:** translates unfinished speech when the translator is idle. Sonivra skips this work when latency is high or audio is waiting to be processed.
-- **Revise the previous translation:** uses the next sentence as context to translate the previous one again. Changes appear on screen and in subsequent exports, but do not rewrite files already saved automatically.
+- **Revise the previous translation:** uses the next sentence as context to translate the previous one again. Changes appear on screen, in exports and in the automatic save file.
 
 ## Known limitations
 
-- Speech segmentation relies on an RMS volume threshold. Steady music or noise is treated as background, and the threshold rises to match. Music about as loud as the speech lowers accuracy, and very quiet sources are split into shorter pieces. Adjust sensitivity on the audio settings page.
-- Recognition and translation each use one worker, with queues limited to two segments and one segment respectively. Older segments are dropped if processing falls behind.
+- Speech segmentation relies on an RMS volume threshold. Very quiet sources are raised before detection. Music or noise that stays nearly level for about a second is treated as background, and the threshold rises to match. Music about as loud as the speech lowers accuracy. Adjust sensitivity on the audio settings page.
+- Recognition and translation each use one worker. If processing falls behind, finished sentences wait in line instead of being dropped. A translation already in progress finishes after the next sentence starts, and the result is kept in the transcript.
 - Speaker labels, re-transcribing recent audio, a second subtitle window, an installer and automatic updates are not available.
 
 ## Recorded performance

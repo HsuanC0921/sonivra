@@ -6,7 +6,7 @@ fn sample()->PathBuf{PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/audio
 #[ignore="Requires real native runtimes and downloaded model weights"]
 fn japanese_file_and_traditional_chinese_translation(){
     let cfg=config();let stop=Arc::new(AtomicBool::new(false));let mut worker=Worker::start(&cfg.asr,&stop).unwrap();let audio=audio::read_wav(&sample()).unwrap();let text=worker.transcribe(1,&audio,&cfg.asr,&[],"",&stop).unwrap();assert!(text.contains("ヨット"),"ASR: {text}");
-    let rt=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();let translator=rt.block_on(Translator::start(cfg.translation,&stop)).unwrap();let token=Cancellation{stop,latest:Arc::new(AtomicU64::new(1)),id:1};let (target,_)=rt.block_on(translator.translate(&text,&VecDeque::new(),&token,|_,_|{})).unwrap();assert!(target.contains("遊艇"),"Translation: {target}");assert!(!target.contains(['岛','并','须','须']));
+    let rt=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();let translator=rt.block_on(Translator::start(cfg.translation,&stop)).unwrap();let token=Cancellation{stop,latest:Arc::new(AtomicU64::new(1)),id:1,hold:true};let (target,_)=rt.block_on(translator.translate(&text,&VecDeque::new(),&token,|_,_|{})).unwrap();assert!(target.contains("遊艇"),"Translation: {target}");assert!(!target.contains(['岛','并','须','须']));
 }
 #[test]
 #[ignore="Requires real native runtimes and downloaded model weights"]
@@ -19,8 +19,9 @@ fn actual_worker_crash_restart_and_model_device_switch(){
 #[test]
 #[ignore="Requires a real translation runtime and downloaded model weights"]
 fn real_stream_cancellation_and_recovery(){
-    let cfg=config();let stop=Arc::new(AtomicBool::new(false));let latest=Arc::new(AtomicU64::new(1));let token=Cancellation{stop:stop.clone(),latest:latest.clone(),id:1};
+    let cfg=config();let stop=Arc::new(AtomicBool::new(false));let latest=Arc::new(AtomicU64::new(1));let token=Cancellation{stop:stop.clone(),latest:latest.clone(),id:1,hold:true};
     let rt=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();let translator=rt.block_on(Translator::start(cfg.translation,&stop)).unwrap();
-    let result=rt.block_on(translator.translate(&"今日は晴れです。".repeat(100),&VecDeque::new(),&token,|_,_|{latest.store(2,std::sync::atomic::Ordering::Release);}));assert!(result.is_err());
-    let token=Cancellation{stop,latest,id:2};let (text,_)=rt.block_on(translator.translate("こんにちは。",&VecDeque::new(),&token,|_,_|{})).unwrap();assert!(text.contains("你好"),"{text}");
+    let result=rt.block_on(translator.translate(&"今日は晴れです。".repeat(100),&VecDeque::new(),&token,|_,_|{latest.store(2,std::sync::atomic::Ordering::Release);}));assert!(result.is_ok(),"A finished sentence should keep translating after the next one starts: {result:?}");
+    let token=Cancellation{stop:stop.clone(),latest:latest.clone(),id:2,hold:true};let (text,_)=rt.block_on(translator.translate("こんにちは。",&VecDeque::new(),&token,|_,_|{})).unwrap();assert!(text.contains("你好"),"{text}");
+    let token=Cancellation{stop:stop.clone(),latest,id:3,hold:true};let cancelled=rt.block_on(translator.translate(&"今日は晴れです。".repeat(100),&VecDeque::new(),&token,|_,_|{stop.store(true,std::sync::atomic::Ordering::Release);}));assert!(cancelled.is_err());
 }

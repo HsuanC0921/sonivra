@@ -16,13 +16,15 @@ pub fn recommend(h:&Hardware,reserve_mb:u32,preference:i32,language:&str)->Recom
     // These are conservative capacity estimates, not performance benchmarks.
     let budget=gpu.map_or(0,|a|(a.free_bytes.unwrap_or(a.dedicated_bytes).min(a.dedicated_bytes)/1048576).saturating_sub(reserve_mb as u64));
     let japanese=language=="ja"||language.starts_with("ja-");
+    let ram_ok=h.ram_available>=8*1024*1024*1024;
+    let large=budget>=7800&&(preference==2||ram_ok);
     let (asr,translation,estimate)=if preference==1{
             if japanese{("Haas-629M-ja-v1.5-Q8_0.gguf","plamo-3-translate-0.8b-Q4_K_M.gguf",2200)}else{("Qwen3-ASR-0.6B-Q4_K.gguf","Hy-MT3-1.8B-Q4_K_M.gguf",2800)}
         }else if preference==3||budget<4400{
             if japanese{("Haas-629M-ja-v1.5-Q8_0.gguf","plamo-3-translate-0.8b-Q4_K_M.gguf",2200)}else{("Qwen3-ASR-0.6B-Q4_K.gguf","Hy-MT3-1.8B-Q4_K_M.gguf",2800)}
-        }else if japanese&&budget>=7800&&h.ram_available>=8*1024*1024*1024{("Haas-629M-ja-v1.5-Q8_0.gguf","plamo-3-translate-8b-Q4_K_M.gguf",7800)}
+        }else if japanese&&large{("Haas-629M-ja-v1.5-Q8_0.gguf","plamo-3-translate-8b-Q4_K_M.gguf",7800)}
         else if japanese{("Haas-629M-ja-v1.5-Q8_0.gguf","plamo-3-translate-2b-Q4_K_M.gguf",3600)}
-        else if budget>=7800&&h.ram_available>=8*1024*1024*1024{("Qwen3-ASR-1.7B-Q4_K.gguf","Hy-MT3-7B-Q4_K_M.gguf",7800)}
+        else if large{("Qwen3-ASR-1.7B-Q4_K.gguf","Hy-MT3-7B-Q4_K_M.gguf",7800)}
         else{("Qwen3-ASR-1.7B-Q4_K.gguf","Hy-MT3-1.8B-Q4_K_M.gguf",3600)};
     let fits=budget>=estimate;
     let variant=if !fits{"llama-cpu"}else if gpu.is_some_and(|g|g.vendor==0x10de&&!g.name.to_lowercase().contains("gtx")){"llama"}else{"llama-vulkan"};
@@ -30,10 +32,12 @@ pub fn recommend(h:&Hardware,reserve_mb:u32,preference:i32,language:&str)->Recom
 }
 #[cfg(test)]mod tests{
     use super::*;
-    fn hardware(vram:u64)->Hardware{Hardware{adapters:vec![Adapter{name:"Example adapter".into(),vendor:0x1002,dedicated_bytes:vram*1048576,free_bytes:Some(vram*1048576),software:false}],ram_total:32*1024*1024*1024,ram_available:20*1024*1024*1024}}
+    fn hardware(vram:u64)->Hardware{hardware_ram(vram,20*1024*1024*1024)}
+    fn hardware_ram(vram:u64,ram:u64)->Hardware{Hardware{adapters:vec![Adapter{name:"Example adapter".into(),vendor:0x1002,dedicated_bytes:vram*1048576,free_bytes:Some(vram*1048576),software:false}],ram_total:32*1024*1024*1024,ram_available:ram}}
     #[test]fn target_capacity_balanced(){let r=recommend(&hardware(12288),0,0,"ja");assert!(r.asr_file.contains("Haas-629M-ja-v1.5"));assert!(r.translation_file.contains("8b-"));assert!(r.estimated_model_mib<=r.available_budget_mib);assert_eq!(r.runtime_variant,"llama-vulkan");}
     #[test]fn reservation_changes_capacity(){let r=recommend(&hardware(4096),4096,0,"ja");assert_eq!(r.gpu_layers,0);assert_eq!(r.asr_device,"CPU");}
     #[test]fn large_card_quality_preset(){let r=recommend(&hardware(24576),0,2,"ja");assert!(r.asr_file.contains("Haas-629M-ja-v1.5"));assert!(r.translation_file.contains("8b-"));}
+    #[test]fn quality_ignores_the_ram_gate(){let tight=hardware_ram(12288,6*1024*1024*1024);assert!(recommend(&tight,0,0,"ja").translation_file.contains("2b-"));assert!(recommend(&tight,0,2,"ja").translation_file.contains("8b-"));}
     #[test]fn other_languages_keep_qwen(){let r=recommend(&hardware(12288),0,0,"en");assert!(r.asr_file.contains("Qwen3-ASR-1.7B"));assert!(r.translation_file.contains("Hy-MT3-7B"));}
     #[test]fn smaller_card_uses_2b(){let r=recommend(&hardware(6144),0,0,"ja");assert!(r.translation_file.contains("2b-"));}
 }

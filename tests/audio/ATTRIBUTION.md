@@ -15,3 +15,5 @@ https://arxiv.org/abs/2205.12446
 
 No speaker cloning or synthetic transcription results are used in these tests.
 The application converts float WAV samples to normalized mono audio at runtime.
+
+`decode/sample.mp3`, `decode/sample.m4a`, and `decode/sample.flac` are transcodes of the same FLEURS clip, used only to check that Windows can open common audio files.
