@@ -2,7 +2,7 @@
 
 # Sonivra
 
-Live transcription and translated subtitles for Windows, powered by local models
+Live transcription and translated subtitles for Windows, running on local models
 
 <p>
 <img src="https://img.shields.io/badge/Rust-2024-000000?style=flat-square&logo=rust&logoColor=white" alt="Rust 2024">

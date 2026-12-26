@@ -185,7 +185,7 @@ pub fn parse_color(text:&str)->Option<[u8;3]>{
 }
 impl Default for Audio { fn default() -> Self { Self { device: String::new(), process: String::new(), mix_mic:false, record:false, record_dir:PathBuf::new(), microphone:false, early:true, threshold:0.003, silence_ms:450, min_speech_ms:100, max_segment_ms:8000 } } }
 impl Default for Asr { fn default() -> Self { Self { runtime:"runtime/speech/speech.exe".into(), model:"models/Haas-629M-ja-v1.5-Q8_0.gguf".into(), device:"Vulkan0".into(), language:"ja".into(), prompt:String::new(), threads:8, timeout_s:120 } } }
-impl Default for Translation { fn default() -> Self { Self { enabled:true, local:true, family:"plamo3".into(), runtime:"runtime/llama/llama-server.exe".into(), model:"models/plamo-3-translate-8b-Q4_K_M.gguf".into(), endpoint:String::new(), model_id:"sonivra-translate".into(), source_lang:"ja".into(), target_lang:"zh-hant".into(), gpu_layers:99, mmap:true, context_size:4096, history_turns:4, max_tokens:256, temperature:0.0, debounce_ms:0,refine:false,interim:false, context:"即時對話字幕。使用臺灣自然口語，保留原意、語氣、猶豫、重複與未完句，避免文言與過度壓縮。".into(), glossary:String::new() } } }
+impl Default for Translation { fn default() -> Self { Self { enabled:true, local:true, family:"plamo3".into(), runtime:"runtime/llama/llama-server.exe".into(), model:"models/plamo-3-translate-8b-Q4_K_M.gguf".into(), endpoint:String::new(), model_id:"sonivra-translate".into(), source_lang:"ja".into(), target_lang:"zh-hant".into(), gpu_layers:99, mmap:true, context_size:4096, history_turns:4, max_tokens:256, temperature:0.0, debounce_ms:0,refine:false,interim:false, context:"即時對話字幕。使用臺灣自然口語，保留原意、語氣、猶豫、重複與未完句，避免文言、翻譯腔、逐字硬譯與過度壓縮。".into(), glossary:String::new() } } }
 impl Default for Subtitles { fn default() -> Self { Self { enabled:true, locked:false, click_through:true, source_font:"Yu Gothic UI".into(), font:"Microsoft JhengHei UI".into(), font_size:30, opacity:45, hold_ms:8000, width:960, height:280, x:i32::MIN, y:i32::MIN, spacing:6, effect:1, show_source:true, show_translation:true, history:FILL_HISTORY, history_mode:0, interim:true, translation_first:false, source_color:"#E9EEF4".into(), target_color:"#FFF3CF".into(), background_color:"#05080C".into(), source_scale:78, align:1, outline:2, source_bold:false, target_bold:true, fit_text:false, radius:8,bar:0,anchor_top:false,text_opacity:100,outline_color:"#000000".into(),show_status:true } } }
 impl Default for Config { fn default() -> Self { Self {english:false,ui_language:String::new(),gpu_reserve_mb:0,verified_models:Vec::new(),audio:Audio::default(),asr:Asr::default(),translation:Translation::default(),subtitles:Subtitles::default(),autostart:false,transcript:Transcript::default()} } }
 impl Config {
@@ -194,6 +194,10 @@ impl Config {
         let mut value:Self = toml::from_str(&fs::read_to_string(path)?)?;
         // 0.1.0 opened a 190 px overlay, which clipped the current line once history was kept.
         if value.subtitles.width==960 && value.subtitles.height==190 { value.subtitles.height=280; }
+        // Keep a saved default context in step with the wording that asks for Taiwan spoken Chinese.
+        if value.translation.context=="即時對話字幕。使用臺灣自然口語，保留原意、語氣、猶豫、重複與未完句，避免文言與過度壓縮。" {
+            value.translation.context="即時對話字幕。使用臺灣自然口語，保留原意、語氣、猶豫、重複與未完句，避免文言、翻譯腔、逐字硬譯與過度壓縮。".into();
+        }
         value.validate()?; Ok(value)
     }
     pub fn validate(&self) -> Result<()> {

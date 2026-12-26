@@ -69,14 +69,18 @@ impl Translator {
         }else if cfg.family=="hy-mt3"{
             let target=if cfg.target_lang=="zh-hant"{"繁体中文"}else{&cfg.target_lang};
             let mut prompt=String::new();
-            let background=[cfg.context.as_str(),&history.iter().skip(history.len().saturating_sub(cfg.history_turns)).map(|(s,t)|format!("{s} => {t}")).collect::<Vec<_>>().join("\n")].into_iter().filter(|s|!s.is_empty()).collect::<Vec<_>>().join("\n");
+            let history_text=history.iter().skip(history.len().saturating_sub(cfg.history_turns)).map(|(s,t)|format!("{s} => {t}")).collect::<Vec<_>>().join("\n");
+            let taiwan_note=if cfg.target_lang=="zh-hant"{"請用臺灣繁體中文與臺灣口語，不要用中國大陸用語。"}else{""};
+            let background=[cfg.context.as_str(),history_text.as_str(),taiwan_note].into_iter().filter(|s|!s.is_empty()).collect::<Vec<_>>().join("\n");
             if !background.is_empty(){prompt.push_str("【背景信息】\n");prompt.push_str(&background);prompt.push('\n');}
             if !glossary.is_empty(){prompt.push_str("参考下面的翻译：\n");for (s,t) in Vocabulary::parse(&cfg.glossary).glossary{prompt.push_str(&format!("{s} 翻译成 {t}\n"));}}
             if background.is_empty(){prompt.push_str(&format!("将以下文本翻译为 {target}，注意只需要输出翻译后的结果，不要额外解释：\n\n{source}"));}
             else{prompt.push_str(&format!("请结合背景信息将以下文本翻译为 {target}。\n【待翻译文本】\n{source}"));}
             ("chat/completions",json!({"model":cfg.model_id,"messages":[{"role":"user","content":prompt}],"stream":true,"temperature":cfg.temperature,"max_tokens":cfg.max_tokens,"top_p":0.6,"top_k":20,"repeat_penalty":1.05}))
         }else{
-            let mut messages=vec![json!({"role":"system","content":format!("Translate {} to {} for live subtitles. Output only one faithful natural translation. {}{}",if cfg.source_lang=="auto"{"the text (any language)"}else{&cfg.source_lang},cfg.target_lang,cfg.context,if glossary.is_empty(){String::new()}else{format!("\nAlways translate these terms this way:\n{glossary}")})})];
+            let target_name=if cfg.target_lang=="zh-hant"{"Taiwan Traditional Chinese"}else{cfg.target_lang.as_str()};
+            let style=if cfg.target_lang=="zh-hant"{" Use natural Taiwan spoken wording. Avoid translationese and mainland Chinese wording."}else{""};
+            let mut messages=vec![json!({"role":"system","content":format!("Translate {} to {} for live subtitles. Output only one faithful natural translation.{style} {}{}",if cfg.source_lang=="auto"{"the text (any language)"}else{&cfg.source_lang},target_name,cfg.context,if glossary.is_empty(){String::new()}else{format!("\nAlways translate these terms this way:\n{glossary}")})})];
             for (s,t) in history.iter().skip(history.len().saturating_sub(cfg.history_turns)){messages.push(json!({"role":"user","content":s}));messages.push(json!({"role":"assistant","content":t}));}
             messages.push(json!({"role":"user","content":source}));
             ("chat/completions",json!({"model":cfg.model_id,"messages":messages,"stream":true,"temperature":cfg.temperature,"max_tokens":cfg.max_tokens,"chat_template_kwargs":{"enable_thinking":false}}))
