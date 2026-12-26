@@ -110,7 +110,7 @@ Two optional features are off by default:
 
 ## Recorded performance
 
-These figures are from the 0.1.0 release-build test, not a guarantee for other audio, models or hardware. The test captured 75 seconds of Japanese narration from the public-domain LibriVox recording of *Akai rōsoku to ningyo* through WASAPI loopback, using the default model pair of that release on Windows 11 with an RTX 5070 (12 GB) and 32 GB RAM. Version 0.2.0 switched the Japanese defaults to Haas ja v1.5 and PLaMo 3 Translate 8B, and that 75-second clip has not been remeasured.
+These figures are from the 0.1.0 release-build test, not a guarantee for other audio, models or hardware. The test captured 75 seconds of Japanese narration from the public-domain LibriVox recording of *Akai rōsoku to ningyo* through WASAPI loopback, using the default model pair of that release on Windows 11 with an RTX 5070 (12 GB) and 32 GB RAM. Version 0.2.0 switched the Japanese defaults to Haas ja v1.5 and PLaMo 3 Translate 8B. Version 0.3.0 has still not remeasured that 75-second clip.
 
 | Measurement | Result |
 |---|---|

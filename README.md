@@ -111,7 +111,7 @@ Sonivra 是 Windows 11 上的即時字幕工具。它會抓電腦正在播放的
 
 ## 效能量測
 
-量測條件：0.1.0 release 版本，當時的預設模型組合，用 WASAPI loopback 抓 75 秒連續日語朗讀（LibriVox《赤い蝋燭と人魚》，公有領域）。測試機是 NVIDIA GeForce RTX 5070（12 GB）、32 GB RAM、Windows 11。0.2.0 改用 Haas ja v1.5 與 PLaMo 3 Translate 8B 後，尚未用同一段錄音重測。
+量測條件：0.1.0 release 版本，當時的預設模型組合，用 WASAPI loopback 抓 75 秒連續日語朗讀（LibriVox《赤い蝋燭と人魚》，公有領域）。測試機是 NVIDIA GeForce RTX 5070（12 GB）、32 GB RAM、Windows 11。0.2.0 改用 Haas ja v1.5 與 PLaMo 3 Translate 8B。0.3.0 仍未用同一段錄音重測。
 
 | 項目 | 數值 |
 |---|---|
